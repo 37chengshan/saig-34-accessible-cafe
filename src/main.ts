@@ -10,6 +10,7 @@ import {
   ROLES,
   SHIFTS,
   SWAP_REASON_PRESETS,
+  THEME_STORAGE_KEY,
   VALID_PORTALS,
   VALID_VIEWS,
   WINDOW_PRESETS,
@@ -21,11 +22,14 @@ import {
   canWork,
   compareEmployeeId,
   compareZhText,
+  computeStationCoopSeries,
+  computeWeeklyHoursSeries,
   createCustomEmployee,
   cycleTableSort,
   employeeTotalMinutes,
   inferEmployeeScheduleControls,
   minutesLabel,
+  normalizeThemeMode,
   paginate,
   resolveEmployeeLookup,
   settlementCents,
@@ -44,6 +48,7 @@ import {
   type SortDir,
   type StaffSortKey,
   type TableSortState,
+  type ThemeMode,
   type ViewId,
   type VoiceLogSortKey,
   type WorkSession,
@@ -70,10 +75,39 @@ import {
   updateEmployeeProfile,
 } from "./store.ts";
 import { parseVoice } from "./voice.ts";
+import {readAloud,silence,shortcut,keyName,notifyHost} from './reader.ts';
+import {setupAccess} from './access.ts';
+import { createConversation } from './conversation.ts';
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 let state = loadState();
 let authSession = loadAuthSession();
+
+function loadThemePreference(): ThemeMode {
+  try {
+    return normalizeThemeMode(localStorage.getItem(THEME_STORAGE_KEY));
+  } catch {
+    return "light";
+  }
+}
+
+let currentTheme: ThemeMode = loadThemePreference();
+
+function applyThemeToDom(theme: ThemeMode, persistStorage = true) {
+  currentTheme = theme;
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#0B1017" : "#ffffff");
+  if (persistStorage) {
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+}
+
+applyThemeToDom(currentTheme, false);
 
 function initialPortal(): PortalId {
   return "login";
@@ -298,7 +332,7 @@ if (unfinished) {
   if (currentPortal === "manager") {
     selectedEmployee = unfinished.employeeId;
   }
-  offlineGuardMessage = "已从断网快照续计 · 刷新不丢工时";
+  offlineGuardMessage = "已从断网保护继续计时 · 刷新不丢工时";
 }
 
 // SpeechRecognition state
@@ -312,73 +346,98 @@ let recognition: {
   interimResults: boolean;
 } | null = null;
 let listening = false;
+let voiceDraft='';
 
-const VIEW_META: Record<ViewId, { label: string; shortLabel: string; title: string; subtitle: string; shortcut: string }> = {
+const VIEW_META: Record<ViewId, { label: string; shortLabel: string; title: string; shortcut: string }> = {
   overview: {
     label: "运营总览",
     shortLabel: "总览",
     title: "运营总览",
-    subtitle: "吧台三工位机器人实时值守 · 双端同源联动 · 紧急接管保底",
     shortcut: "Alt+1",
   },
   schedule: {
     label: "一周排班表",
     shortLabel: "排班",
     title: "一周排班表",
-    subtitle: "周一至周日三班矩阵 · 合规候选同胞手动换人 · 导出排班 CSV",
     shortcut: "Alt+2",
   },
   staff: {
     label: "员工名册与上岗台",
     shortLabel: "名册",
     title: "员工名册与上岗台",
-    subtitle: "档案检索分页 · 新增同胞员工 · 时段岗位实时编辑与上岗计时",
     shortcut: "Alt+3",
   },
   payroll: {
     label: "工时与薪资结算",
     shortLabel: "结算",
     title: "工时与薪资结算",
-    subtitle: "常规工时 + 紧急接管保底工时透明拆解 · 零扣罚 · 导出结算 CSV",
     shortcut: "Alt+4",
   },
   voice: {
     label: "语音与口令中心",
     shortLabel: "语音",
-    title: "语音与口令无障碍中心",
-    subtitle: "自然语言口令直达排班/代班/播报薪资/导出表格 · 双端同源记录",
+    title: "语音与口令中心",
     shortcut: "Alt+5",
   },
 };
 
+const THEME_ICONS = {
+  sun: `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="3.3" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7 6 6M14 14l1.3 1.3M15.3 4.7 14 6M6 14l-1.3 1.3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  moon: `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><path d="M16.2 12.1A6.5 6.5 0 0 1 7.9 3.8a6.5 6.5 0 1 0 8.3 8.3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`,
+};
+
 const NAV_ICONS: Record<ViewId | "brand" | "collapse" | "barista" | "logout" | "menu" | "robot", string> = {
-  brand: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 9.5h11.5v4.5a5.5 5.5 0 0 1-5.5 5.5h-.5A5.5 5.5 0 0 1 5 14V9.5Z" fill="#eaf4ed" stroke="#0c6b35" stroke-width="1.7" stroke-linejoin="round"/><path d="M16.5 11H18a2.5 2.5 0 0 1 0 5h-1.8" stroke="#2563eb" stroke-width="1.7" stroke-linecap="round"/><path d="M8.5 6.8c0-1.4 1.4-1.6 1.4-3M12.8 6.8c0-1.4 1.4-1.6 1.4-3" stroke="#d97706" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-  overview: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="2" fill="#eaf4ed" stroke="#0c6b35" stroke-width="1.6"/><rect x="13.3" y="3.5" width="7.2" height="4.8" rx="1.8" stroke="#475569" stroke-width="1.6"/><rect x="13.3" y="10.8" width="7.2" height="9.7" rx="2" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="2" stroke="#d97706" stroke-width="1.6"/></svg>`,
-  schedule: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="2.4" fill="#eff6ff" fill-opacity="0.6" stroke="#2563eb" stroke-width="1.6"/><path d="M3.5 9.2h17M8 3v3M16 3v3" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round"/><path d="m9.2 14.6 2 2 3.8-3.8" stroke="#0c6b35" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  staff: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9.5" cy="8.2" r="3.2" fill="#f8fafc" stroke="#18181b" stroke-width="1.6"/><path d="M4 19c0-2.9 2.5-4.8 5.5-4.8S15 16.1 15 19" stroke="#18181b" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="9.2" r="2.3" stroke="#2563eb" stroke-width="1.5"/><path d="M15.5 14.8c2.2.2 4.2 1.6 4.5 4" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-  payroll: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.4" fill="#fffbeb" stroke="#b45309" stroke-width="1.6"/><path d="M8 8.2h8M8 12h5.2M8 15.8h4" stroke="#18181b" stroke-width="1.6" stroke-linecap="round"/><circle cx="16.2" cy="15.5" r="2.2" fill="#eaf4ed" stroke="#0c6b35" stroke-width="1.5"/></svg>`,
-  voice: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3.5" width="6" height="10.5" rx="3" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3M9 20.5h6" stroke="#18181b" stroke-width="1.6" stroke-linecap="round"/><path d="M3.5 9.5v3M20.5 9.5v3" stroke="#d97706" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-  barista: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/><circle cx="12" cy="9.5" r="2.3" stroke="#18181b" stroke-width="1.6"/><path d="M7.5 16.5c1-2 2.5-3 4.5-3s3.5 1 4.5 3" stroke="#0c6b35" stroke-width="1.6" stroke-linecap="round"/></svg>`,
-  logout: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 4.5H6.5A2.5 2.5 0 0 0 4 7v10a2.5 2.5 0 0 0 2.5 2.5H10" stroke="#475569" stroke-width="1.6" stroke-linecap="round"/><path d="M14.5 8.5 19 12l-4.5 3.5M9.5 12h9" stroke="#18181b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  collapse: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.4" stroke="#475569" stroke-width="1.6"/><path d="M9 4.5v15" stroke="#94a3b8" stroke-width="1.6"/><path d="m14.8 9.5-2.5 2.5 2.5 2.5" stroke="#18181b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  menu: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="6.5" r="2.4" stroke="#18181b" stroke-width="1.5"/><path d="M5.2 14.5c1-1.9 2.6-2.8 4.8-2.8s3.8.9 4.8 2.8" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-  robot: `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><rect x="3.5" y="5.5" width="13" height="10" rx="2.8" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/><circle cx="7.6" cy="10.2" r="1.1" fill="#2563eb"/><circle cx="12.4" cy="10.2" r="1.1" fill="#2563eb"/><path d="M10 2.8v2.7M7.8 13.2h4.4" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  brand: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 9.5h11.5v4.5a5.5 5.5 0 0 1-5.5 5.5h-.5A5.5 5.5 0 0 1 5 14V9.5Z" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.7" stroke-linejoin="round"/><path d="M16.5 11H18a2.5 2.5 0 0 1 0 5h-1.8" stroke="var(--blue-accent)" stroke-width="1.7" stroke-linecap="round"/><path d="M8.5 6.8c0-1.4 1.4-1.6 1.4-3M12.8 6.8c0-1.4 1.4-1.6 1.4-3" stroke="var(--amber-bar)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  overview: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="3.5" width="7.2" height="7.2" rx="2" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.6"/><rect x="13.3" y="3.5" width="7.2" height="4.8" rx="1.8" stroke="var(--muted)" stroke-width="1.6"/><rect x="13.3" y="10.8" width="7.2" height="9.7" rx="2" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.6"/><rect x="3.5" y="13.3" width="7.2" height="7.2" rx="2" stroke="var(--amber-bar)" stroke-width="1.6"/></svg>`,
+  schedule: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="16" rx="2.4" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.6"/><path d="M3.5 9.2h17M8 3v3M16 3v3" stroke="var(--blue-accent)" stroke-width="1.6" stroke-linecap="round"/><path d="m9.2 14.6 2 2 3.8-3.8" stroke="var(--green)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  staff: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9.5" cy="8.2" r="3.2" fill="var(--surface-subtle)" stroke="currentColor" stroke-width="1.6"/><path d="M4 19c0-2.9 2.5-4.8 5.5-4.8S15 16.1 15 19" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="9.2" r="2.3" stroke="var(--blue-accent)" stroke-width="1.5"/><path d="M15.5 14.8c2.2.2 4.2 1.6 4.5 4" stroke="var(--blue-accent)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  payroll: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.4" fill="var(--amber-soft)" stroke="var(--amber-bar)" stroke-width="1.6"/><path d="M8 8.2h8M8 12h5.2M8 15.8h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16.2" cy="15.5" r="2.2" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.5"/></svg>`,
+  voice: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="9" y="3.5" width="6" height="10.5" rx="3" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.6"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3M9 20.5h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M3.5 9.5v3M20.5 9.5v3" stroke="var(--amber-bar)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  barista: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.6"/><circle cx="12" cy="9.5" r="2.3" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 16.5c1-2 2.5-3 4.5-3s3.5 1 4.5 3" stroke="var(--green)" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+  logout: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 4.5H6.5A2.5 2.5 0 0 0 4 7v10a2.5 2.5 0 0 0 2.5 2.5H10" stroke="var(--muted)" stroke-width="1.6" stroke-linecap="round"/><path d="M14.5 8.5 19 12l-4.5 3.5M9.5 12h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  collapse: `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.4" stroke="var(--muted)" stroke-width="1.6"/><path d="M9 4.5v15" stroke="var(--line-strong)" stroke-width="1.6"/><path d="m14.8 9.5-2.5 2.5 2.5 2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  menu: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="6.5" r="2.4" stroke="currentColor" stroke-width="1.5"/><path d="M5.2 14.5c1-1.9 2.6-2.8 4.8-2.8s3.8.9 4.8 2.8" stroke="var(--blue-accent)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  robot: `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><rect x="3.5" y="5.5" width="13" height="10" rx="2.8" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.5"/><circle cx="7.6" cy="10.2" r="1.1" fill="var(--blue-accent)"/><circle cx="12.4" cy="10.2" r="1.1" fill="var(--blue-accent)"/><path d="M10 2.8v2.7M7.8 13.2h4.4" stroke="var(--blue-accent)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
 };
 
 const ACTION_ICONS = {
-  alert: `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/><path d="M10 6.2v4.4M10 13.5h.01" stroke="#b45309" stroke-width="1.7" stroke-linecap="round"/></svg>`,
-  play: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="#eaf4ed" stroke="#0c6b35" stroke-width="1.5"/><path d="m8.2 6.8 5.4 3.2-5.4 3.2V6.8Z" fill="#0c6b35"/></svg>`,
-  pause: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="#64748b" stroke-width="1.5"/><path d="M8.2 7v6M11.8 7v6" stroke="#18181b" stroke-width="1.7" stroke-linecap="round"/></svg>`,
-  stop: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="#64748b" stroke-width="1.5"/><rect x="7.2" y="7.2" width="5.6" height="5.6" rx="1" fill="#18181b"/></svg>`,
-  shield: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M10 2.5 16 5v4.6c0 4.1-2.6 6.8-6 8-3.4-1.2-6-3.9-6-8V5l6-2.5Z" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/><path d="M10 6.5v4M10 13.3h.01" stroke="#92400e" stroke-width="1.7" stroke-linecap="round"/></svg>`,
-  speaker: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M3.5 8h3l4-3.2v10.4L6.5 12h-3V8Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5" stroke-linejoin="round"/><path d="M13.5 7.2a4 4 0 0 1 0 5.6M15.8 5.2a7 7 0 0 1 0 9.6" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-  checkOn: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="4" fill="#0c6b35"/><path d="m6.2 10.2 2.5 2.5 5.2-5.2" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-  checkOff: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/></svg>`,
-  greet: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="#eaf4ed" stroke="#0c6b35" stroke-width="1.5"/><circle cx="7.6" cy="8.5" r="1" fill="#0c6b35"/><circle cx="12.4" cy="8.5" r="1" fill="#0c6b35"/><path d="M7.2 12.2c.8 1.2 1.8 1.8 2.8 1.8s2-.6 2.8-1.8" stroke="#0c6b35" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-  recommend: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.5 8h9v3.8a4.5 4.5 0 0 1-9 0V8Z" fill="#eff6ff" stroke="#2563eb" stroke-width="1.5"/><path d="M13.5 9.2h1.2a2 2 0 0 1 0 4h-1.4" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/><path d="M7.5 5.6c0-1 .9-1.2.9-2.2M10.8 5.6c0-1 .9-1.2.9-2.2" stroke="#2563eb" stroke-width="1.4" stroke-linecap="round"/></svg>`,
-  pickup: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M6 6.5h8l-.9 9.5H6.9L6 6.5Z" fill="#fffbeb" stroke="#b45309" stroke-width="1.5" stroke-linejoin="round"/><path d="M4.8 6.5h10.4M8.2 4.2h3.6" stroke="#b45309" stroke-width="1.5" stroke-linecap="round"/></svg>`,
-  wait: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/><path d="M10 6v4.2l2.8 1.6" stroke="#18181b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  alert: `<svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="var(--amber-soft)" stroke="var(--amber-bar)" stroke-width="1.5"/><path d="M10 6.2v4.4M10 13.5h.01" stroke="var(--amber-ink)" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+  play: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.5"/><path d="m8.2 6.8 5.4 3.2-5.4 3.2V6.8Z" fill="var(--green)"/></svg>`,
+  pause: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="var(--muted)" stroke-width="1.5"/><path d="M8.2 7v6M11.8 7v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+  stop: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="8" stroke="var(--muted)" stroke-width="1.5"/><rect x="7.2" y="7.2" width="5.6" height="5.6" rx="1" fill="currentColor"/></svg>`,
+  shield: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M10 2.5 16 5v4.6c0 4.1-2.6 6.8-6 8-3.4-1.2-6-3.9-6-8V5l6-2.5Z" fill="var(--amber-soft)" stroke="var(--amber-bar)" stroke-width="1.5"/><path d="M10 6.5v4M10 13.3h.01" stroke="var(--amber-ink)" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+  speaker: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M3.5 8h3l4-3.2v10.4L6.5 12h-3V8Z" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.5" stroke-linejoin="round"/><path d="M13.5 7.2a4 4 0 0 1 0 5.6M15.8 5.2a7 7 0 0 1 0 9.6" stroke="var(--blue-accent)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  checkOn: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="4" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.6"/><path d="m6.2 10.2 2.5 2.5 5.2-5.2" stroke="var(--green)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  checkOff: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><rect x="2.5" y="2.5" width="15" height="15" rx="4" fill="var(--surface-subtle)" stroke="var(--line-strong)" stroke-width="1.5"/></svg>`,
+  greet: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="var(--green-soft)" stroke="var(--green)" stroke-width="1.5"/><circle cx="7.6" cy="8.5" r="1" fill="var(--green)"/><circle cx="12.4" cy="8.5" r="1" fill="var(--green)"/><path d="M7.2 12.2c.8 1.2 1.8 1.8 2.8 1.8s2-.6 2.8-1.8" stroke="var(--green)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  recommend: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M4.5 8h9v3.8a4.5 4.5 0 0 1-9 0V8Z" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.5"/><path d="M13.5 9.2h1.2a2 2 0 0 1 0 4h-1.4" stroke="var(--blue-accent)" stroke-width="1.5" stroke-linecap="round"/><path d="M7.5 5.6c0-1 .9-1.2.9-2.2M10.8 5.6c0-1 .9-1.2.9-2.2" stroke="var(--blue-accent)" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+  pickup: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M6 6.5h8l-.9 9.5H6.9L6 6.5Z" fill="var(--amber-soft)" stroke="var(--amber-bar)" stroke-width="1.5" stroke-linejoin="round"/><path d="M4.8 6.5h10.4M8.2 4.2h3.6" stroke="var(--amber-ink)" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  wait: `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="var(--surface-subtle)" stroke="var(--muted)" stroke-width="1.5"/><path d="M10 6v4.2l2.8 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
 };
+
+function renderThemeToggleBtn(id = "theme-toggle-btn"): string {
+  const isDark = currentTheme === "dark";
+  const label = isDark ? "切换至浅色主题" : "切换至暗色主题";
+  return `
+    <button type="button"
+      id="${id}"
+      data-focus-key="theme-toggle-btn"
+      data-theme-toggle="1"
+      class="btn-quiet theme-toggle-btn"
+      aria-label="${label}"
+      aria-pressed="${isDark}"
+      title="${label}">
+      ${isDark ? THEME_ICONS.sun : THEME_ICONS.moon}
+    </button>
+  `;
+}
+
+function toggleTheme() {
+  const next: ThemeMode = currentTheme === "dark" ? "light" : "dark";
+  applyThemeToDom(next, true);
+  render("theme-toggle-btn");
+  announce(next === "dark" ? "已切换至深曜石暗色主题。" : "已切换至明亮浅色主题。");
+}
 
 interface FocusSnapshot {
   id: string;
@@ -481,6 +540,8 @@ function pushLog(kind: ActivityLog["kind"], tag: string, text: string) {
   }
 }
 
+const liveRegion = document.createElement('p');
+liveRegion.id='live'; liveRegion.className='sr-only'; liveRegion.setAttribute('role','status');liveRegion.setAttribute('aria-live','polite');liveRegion.setAttribute('aria-atomic','true');document.body.append(liveRegion);
 let announceParity = false;
 function announce(
   text: string,
@@ -500,14 +561,7 @@ function announce(
   if (toastOpt) {
     showStampToast(toastOpt.tag, text, toastOpt.tone ?? "green");
   }
-  if (speak && "speechSynthesis" in window) {
-    try {
-      speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-    } catch {
-      /* speech unavailable */
-    }
-  }
+  if(speak)void readAloud(text);
 }
 
 function showStampToast(tag: string, text: string, tone: "green" | "amber" | "blue" = "green") {
@@ -619,7 +673,7 @@ function enterBaristaPortal(empId: string, viaQuickDemo = false) {
   writeRouteUrl("barista", { emp: emp.id });
   render("barista-clock-in");
   announce(
-    `你好，${emp.name}（${emp.id}）！已进入残疾人同胞大卡远程上岗专页${viaQuickDemo ? "（快捷体验）" : ""}。`,
+    `你好，${emp.name}（${emp.id}）！已进入员工远程上岗专页${viaQuickDemo ? "（快速进入）" : ""}。`,
     true,
     { tag: "大卡端已就绪", tone: "green", logKind: "staff" },
   );
@@ -642,6 +696,7 @@ function enterManagerPortal(account = DEFAULT_MANAGER_USER, targetView: ViewId =
 }
 
 function logoutToLogin(preferRole?: "barista" | "manager") {
+  silence();conversation.stop();access.close();
   if (preferRole) {
     loginRoleTab = preferRole;
   } else {
@@ -726,14 +781,18 @@ function triggerSwapPulse(shiftId: string, empId: string) {
 
 function schedule() {
   const pool = getSchedulePool();
+  const started=performance.now();
   const result = buildSchedule(pool, SHIFTS);
+  const checked=performance.now();
+  const missing=result.uncovered.reduce((n,x)=>n+x.missing,0);
+  const coverage=SHIFTS.length-result.uncovered.length;
   state.assignments = result.assignments;
   selectedShiftId = "";
   persist();
   announce(
-    `公平排班完成：共 ${pool.length} 位同胞参与，${result.assignments.length} 人次排入 21 个班次，100% 匹配本人可工作时段。`,
+    '排班 '+result.assignments.length+' 人次 · 满编 '+coverage+'/'+SHIFTS.length+' 班 · 缺 '+missing+' 人次 · 匹配 '+(checked-started).toFixed(1)+' ms · 保存 '+(performance.now()-checked).toFixed(1)+' ms',
     true,
-    { tag: "一键公平排班", tone: "green", logKind: "schedule" },
+    { tag: "自动排班", tone: "green", logKind: "schedule" },
   );
   render("auto-schedule");
 }
@@ -800,7 +859,7 @@ function quickCoverShift() {
   triggerSwapPulse(targetShift.id, replacement.id);
   persist();
   announce(
-    `智能顶班已生效：${DAYS[targetShift.day]}${targetShift.role}（${minutesLabel(targetShift.start)}–${minutesLabel(targetShift.end)}）由${fromEmp.name}调换为合规空闲同胞${replacement.name}。`,
+    `智能顶班已生效：${DAYS[targetShift.day]}${targetShift.role}（${minutesLabel(targetShift.start)}–${minutesLabel(targetShift.end)}）由${fromEmp.name}调换为符合排班条件的同胞${replacement.name}。`,
     true,
     { tag: "智能顶班", tone: "blue", logKind: "schedule" },
   );
@@ -864,7 +923,7 @@ function manualAssignOrSwap(targetShiftId: string, newEmpId: string, replaceEmpI
     triggerSwapPulse(targetShiftId, nextEmp.id);
     persist();
     announce(
-      `手动调班成功：${DAYS[targetShift.day]}${shiftPeriodName(targetShift)}（${targetShift.role}）已由${oldEmp.name}替换为合规空闲同胞${nextEmp.name}。`,
+      `手动调班成功：${DAYS[targetShift.day]}${shiftPeriodName(targetShift)}（${targetShift.role}）已由${oldEmp.name}替换为符合排班条件的同胞${nextEmp.name}。`,
       true,
       { tag: "手动调班", tone: "blue", logKind: "schedule" },
     );
@@ -910,7 +969,7 @@ function assignEmployeeViaCommand(empId: string, preferredDay?: number) {
 
   if (!target) {
     announce(`${emp.name}（${emp.id}）在匹配时段内均已排满单日班次，无需重复加排。`, true, {
-      tag: "排班合规校验",
+      tag: "排班条件检查",
       tone: "blue",
       logKind: "schedule",
     });
@@ -942,7 +1001,7 @@ function changeFont(direction: number) {
   state.fontScale = direction === 0 ? 100 : Math.max(100, Math.min(150, state.fontScale + direction * 25));
   persist();
   render(direction >= 0 ? "font-up" : "font-down");
-  announce(`界面字号缩放已调整为 ${state.fontScale}%。`);
+  announce('字号 '+state.fontScale+'%',true);
 }
 
 function cycleFontScale() {
@@ -1001,7 +1060,7 @@ function toggleBaristaCourse(courseIndex: 0 | 1) {
   persist();
   announce(
     nextTuple[courseIndex]
-      ? `${emp.name}已完成${courseTitle}学习打卡${bothDone ? "，2 节必修全部达标，可随时开始远程上岗" : ""}。`
+      ? `${emp.name}已完成${courseTitle}学习打卡${bothDone ? "，2 节必修全部完成，可随时开始远程上岗" : ""}。`
       : `${emp.name}已将${courseTitle}切换为待复温状态。`,
     true,
     {
@@ -1017,7 +1076,7 @@ function clockIn(targetEmpId = activeContextEmployeeId()) {
   const emp = employee(targetEmpId);
   if (!trained(emp.id)) {
     announce(`请先完成必修无障碍课程打卡后再开始远程上岗。`, true, {
-      tag: "上岗前置校验",
+      tag: "上岗前检查",
       tone: "amber",
     });
     return;
@@ -1028,22 +1087,24 @@ function clockIn(targetEmpId = activeContextEmployeeId()) {
       announce(`${emp.name}当前已在远程计时上岗中。`, false);
       return;
     }
-    running.endedAt = Date.now();
+    announce('已有员工在岗，请先完成交接。',true,{tag:'未开始计时',tone:'amber'});
+    return;
   }
   const assignment = anyAssignmentFor(emp.id);
+  if(!assignment){announce('本周未排班，请先安排班次。',true,{tag:'未开始计时',tone:'amber'});return}
   if (state.handoverByEmployee) delete state.handoverByEmployee[emp.id];
   const session: WorkSession = {
     id: crypto.randomUUID(),
     employeeId: emp.id,
     assignmentId: assignment ? assignment.shiftId : "D0-M",
     startedAt: Date.now(),
-    note: currentPortal === "barista" ? "残疾人大卡端远程实时上岗" : "远程实时计时上岗",
+    note: currentPortal === "barista" ? "员工端远程实时上岗" : "远程实时计时上岗",
   };
   state.sessions.push(session);
   activeSessionId = session.id;
   offlineGuardMessage = "";
   persist();
-  announce(`${emp.name}（${emp.id}）已开启远程机器人上岗秒级计时，每 15 秒自动写入防丢快照。`, true, {
+  announce(`${emp.name}（${emp.id}）已开启远程机器人上岗秒级计时，每 15 秒自动保存防丢记录。`, true, {
     tag: "远程上岗开始",
     tone: "green",
     logKind: "staff",
@@ -1054,6 +1115,7 @@ function clockIn(targetEmpId = activeContextEmployeeId()) {
 function pauseClock() {
   const session = activeSession();
   if (!session) return;
+  if(currentPortal==='barista' && session.employeeId!==baristaEmployeeId)return;
   const emp = employee(session.employeeId);
   session.endedAt = Date.now();
   const mins = workMinutes(session);
@@ -1095,7 +1157,8 @@ function triggerBaristaRobotAction(actionId: RobotActionId) {
   triggerRobotWaveFeedback(`播报中 · ${res.actionLabel}`);
   persist();
   const callNote = res.handledCall ? `（已响应${res.handledCall.seat}）` : "";
-  announce(`吧台机器人已播报「${res.actionLabel}」${callNote}：“${res.speech}”`, true, {
+  void readAloud(res.speech);
+  announce(`吧台机器人已播报「${res.actionLabel}」${callNote}：“${res.speech}”`, false, {
     tag: `机器人 · ${res.actionLabel}`,
     tone: "blue",
   });
@@ -1140,26 +1203,9 @@ function triggerSimulateNewCall() {
   render("barista-sim-call-btn");
 }
 
-function addMinutesToEmployee(empId: string, minutes: number, note = "班次补录工时") {
-  const emp = employee(empId);
-  const assign = anyAssignmentFor(empId);
-  const endedAt = Date.now();
-  state.sessions.push({
-    id: crypto.randomUUID(),
-    employeeId: empId,
-    assignmentId: assign ? assign.shiftId : "D0-M",
-    startedAt: endedAt - minutes * 60_000,
-    endedAt,
-    note,
-  });
-  persist();
-  const totalPay = money(settlementCents(emp, state.sessions, endedAt));
-  announce(`已为${emp.name}（${emp.id}）记入 ${minutes} 分钟班次工时，预计实发薪资更新为 ${totalPay}。`, true, {
-    tag: `补录 ${minutes} 分钟`,
-    tone: "green",
-    logKind: "payroll",
-  });
-  render();
+function previewMinutes(empId:string, minutes:number){
+  const emp=employee(empId);
+  announce(emp.name+' · '+minutes+' 分钟试算 '+money(Math.round(minutes*emp.rateCents/60))+'，未记入结算。',true,{tag:'试算',tone:'blue'})
 }
 
 function handoverSupervisor(targetEmpId = activeContextEmployeeId()) {
@@ -1196,9 +1242,9 @@ function resumeRemote(targetEmpId = activeContextEmployeeId()) {
 
 function simulateOfflineGuard() {
   persist();
-  offlineGuardMessage = "已从断网快照续计 · 刷新不丢工时";
-  announce("断网工时保护快照已核验：网络波动时机器人自动驻留安全位并锁定本机工时账本，刷新不丢工时。", true, {
-    tag: "断网快照已核验",
+  offlineGuardMessage = "已从断网保护继续计时 · 刷新不丢工时";
+  announce("断网保护检查完成：网络波动时机器人自动驻留安全位并锁定本地工时记录，刷新不丢工时。", true, {
+    tag: "断网保护已检查",
     tone: "blue",
     logKind: "payroll",
   });
@@ -1311,7 +1357,7 @@ function saveCurrentStaffProfileEdit() {
   );
   persist();
   announce(
-    `已保存${updated.name}（${updated.id}）的适配岗位与可工作时段至本机档案，下次排班立即按新时段生效。`,
+    `已保存${updated.name}（${updated.id}）的适配岗位与可工作时段至本地档案，下次排班立即按新时段生效。`,
     true,
     { tag: "员工档案已保存", tone: "green" },
   );
@@ -1442,7 +1488,7 @@ function readPage() {
     const mins = employeeTotalMinutes(emp.id, state.sessions);
     const pay = money(settlementCents(emp, state.sessions));
     const ho = isHandover(emp.id) ? "当前已由店长紧急接管保底中，零扣罚。" : "随时可按 Alt+H 呼叫店长紧急接管。";
-    const msg = `你好，${emp.name}（${emp.id}），欢迎使用同心咖啡厅残疾人同胞大卡上岗专页。本周已排 ${myShiftCount} 个班次，累计已记工时 ${mins} 分钟，预计报酬 ${pay}。${ho}`;
+    const msg = `你好，${emp.name}（${emp.id}），欢迎使用同心咖啡厅员工上岗专页。本周已排 ${myShiftCount} 个班次，累计已记工时 ${mins} 分钟，预计报酬 ${pay}。${ho}`;
     announce(msg, true, { tag: "大卡整页朗读", tone: "blue", logKind: "voice" });
     render("barista-read-page");
     return;
@@ -1459,6 +1505,9 @@ function readPage() {
 function executeVoiceText(raw: string) {
   const trimmed = raw.trim();
   if (!trimmed) return;
+  if(/[?？]|不要|不想|取消|别|如果|能否|是不是|是否|几点|怎么|还没|吗$|没有/.test(trimmed)){
+    announce('没有执行，请只说一条明确的操作。',true,{tag:'请核对口令',tone:'amber'});return
+  }
   const pool = getSchedulePool();
   const command = parseVoice(trimmed, activeContextEmployeeId(), pool);
   voiceFallbackQuery = "";
@@ -1488,7 +1537,7 @@ function executeVoiceText(raw: string) {
       const s = shift(req.shiftId);
       persist();
       announce(
-        `已为${targetEmp.name}（${targetEmp.id}）创建${DAYS[s.day]}${shiftPeriodName(s)}（${s.role}）代班申请，可一键智能匹配合规同胞顶班。`,
+        `已为${targetEmp.name}（${targetEmp.id}）创建${DAYS[s.day]}${shiftPeriodName(s)}（${s.role}）代班申请，可一键智能匹配符合排班条件的同胞顶班。`,
         true,
         { tag: "代班申请已创建", tone: "amber" },
       );
@@ -1523,7 +1572,7 @@ function executeVoiceText(raw: string) {
       clockOut();
       break;
     case "add_minutes":
-      addMinutesToEmployee(command.employeeId, command.minutes, `语音口令「${trimmed}」补录`);
+      previewMinutes(command.employeeId, command.minutes);
       break;
     case "handover":
       handoverSupervisor(selectedEmployee);
@@ -1574,7 +1623,12 @@ function toggleVoice() {
   if (!recognition) return;
   recognition.lang = "zh-CN";
   recognition.interimResults = false;
-  recognition.onresult = event => executeVoiceText(event.results[0][0].transcript);
+  recognition.onresult = event => {
+    if(currentPortal!=='manager'||!listening)return;
+    const text=event.results[0][0].transcript;
+    voiceDraft=text;render('command');
+    announce('已识别：'+text+'。核对后按执行口令。',true,{tag:'等待确认',tone:'blue'});
+  };
   recognition.onerror = () => announce("未听清语音，请重试或直接在口令框输入文字。", true);
   recognition.onend = () => {
     listening = false;
@@ -1583,7 +1637,7 @@ function toggleVoice() {
   listening = true;
   render("voice");
   recognition.start();
-  announce("正在倾听语音口令，请说出排班、申请代班、播报薪资汇总、导出排班表或字号指令。", true);
+  announce('正在听，请说出操作。', false,{tag:'语音识别',tone:'blue'});
 }
 
 // =========================================================
@@ -1611,7 +1665,6 @@ function renderLoginPortal(): string {
         </div>
         <div class="login-photo-bottom">
           <h2 class="login-mission-quote">“让每位残疾人同胞，都能按自己的身体节奏安心远程上岗。”</h2>
-          <p class="login-mission-sub">门店吧台机器人实时语音协同 · 本人时段硬约束公平排班 · Alt+H 店长紧急接管零扣罚</p>
           <div class="login-stat-grid">
             <div>
               <strong class="login-stat-num">${allEmployees.length}</strong>
@@ -1635,16 +1688,19 @@ function renderLoginPortal(): string {
             <span class="login-brand-ico">${NAV_ICONS.brand}</span>
             <span>同心咖啡厅</span>
           </div>
-          <div class="font-control" role="group" aria-label="登录页无障碍字号缩放">
-            <button id="font-down" type="button" aria-label="缩小字体" title="缩小字号">A−</button>
-            <output id="font-size" aria-live="polite">${state.fontScale}%</output>
-            <button id="font-up" type="button" aria-label="放大字体" title="放大字号">A＋</button>
+          <div class="login-head-tools">
+            <div class="font-control" role="group" aria-label="登录页无障碍字号缩放">
+              <button id="font-down" type="button" aria-label="缩小字体" title="缩小字号">A−</button>
+              <output id="font-size" aria-live="polite">${state.fontScale}%</output>
+              <button id="font-up" type="button" aria-label="放大字体" title="放大字号">A＋</button>
+            </div>
+            ${renderThemeToggleBtn()}
           </div>
         </header>
 
         <main id="main" class="login-main" tabindex="-1">
           <div id="stamp-toast-host" class="toast-host" aria-hidden="true"></div>
-          <p id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(notice)}</p>
+
 
           <div class="login-card">
             <nav class="login-role-nav" aria-label="选择登录端角色">
@@ -1655,7 +1711,7 @@ function renderLoginPortal(): string {
                   class="login-role-tab ${loginRoleTab === "barista" ? "is-active" : ""}"
                   aria-selected="${loginRoleTab === "barista"}"
                   data-login-tab="barista">
-                  残疾人同胞上岗端
+                  员工端
                 </button>
                 <button type="button"
                   role="tab"
@@ -1672,8 +1728,7 @@ function renderLoginPortal(): string {
               loginRoleTab === "barista"
                 ? `
                 <div class="login-card-header">
-                  <h1 id="login-heading">残疾人同胞远程上岗登录</h1>
-                  <p>支持输入任意工号或姓名（含店长新增同胞员工），进入无障碍大卡工作台。</p>
+                  <h1 id="login-heading">员工登录</h1>
                 </div>
 
                 <form id="barista-login-form" class="login-form-stack" novalidate>
@@ -1711,7 +1766,7 @@ function renderLoginPortal(): string {
                   <div class="login-field">
                     <label for="barista-login-pin">
                       <span>4 位简洁上岗口令</span>
-                      <span class="login-field-hint">默认口令：1234</span>
+
                     </label>
                     <input id="barista-login-pin"
                       data-focus-key="barista-login-pin"
@@ -1719,7 +1774,7 @@ function renderLoginPortal(): string {
                       type="password"
                       inputmode="numeric"
                       autocomplete="current-password"
-                      placeholder="请输入 4 位口令（默认 1234）"
+                      placeholder="请输入 4 位口令"
                       value="${escapeHtml(loginBaristaPin)}">
                   </div>
 
@@ -1729,26 +1784,25 @@ function renderLoginPortal(): string {
                       : ""
                   }
 
-                  <button type="submit" id="barista-login-submit" class="btn-tint login-submit-btn">进入残疾人大卡上岗专页</button>
+                  <button type="submit" id="barista-login-submit" class="btn-tint login-submit-btn">进入上岗台</button>
                 </form>
 
-                <div class="login-divider"><span>或快捷直达体验</span></div>
+                <div class="login-divider"><span>或快速进入</span></div>
 
                 <button type="button" id="barista-quick-demo" class="btn-ghost login-submit-btn">
-                  一键免密体验上岗（安然 E01）
+                  快速进入员工端（安然 E01）
                 </button>
               `
                 : `
                 <div class="login-card-header">
                   <h1 id="login-heading">店长管理端登录</h1>
-                  <p>管理吧台三工位机器人值守、21 班次公平排班、代班审批与薪资结算。</p>
                 </div>
 
                 <form id="manager-login-form" class="login-form-stack" novalidate>
                   <div class="login-field">
                     <label for="manager-login-user">
                       <span>店长账号</span>
-                      <span class="login-field-hint">默认账号：admin</span>
+
                     </label>
                     <input id="manager-login-user"
                       data-focus-key="manager-login-user"
@@ -1762,7 +1816,7 @@ function renderLoginPortal(): string {
                   <div class="login-field">
                     <label for="manager-login-pass">
                       <span>管理密码</span>
-                      <span class="login-field-hint">默认密码：tongxin123</span>
+
                     </label>
                     <input id="manager-login-pass"
                       data-focus-key="manager-login-pass"
@@ -1782,10 +1836,10 @@ function renderLoginPortal(): string {
                   <button type="submit" id="manager-login-submit" class="btn-tint login-submit-btn">登录店长管理工作台</button>
                 </form>
 
-                <div class="login-divider"><span>或快捷直达体验</span></div>
+                <div class="login-divider"><span>或快速进入</span></div>
 
                 <button type="button" id="manager-quick-demo" class="btn-ghost login-submit-btn">
-                  一键进入店长工作台
+                  快速进入店长端
                 </button>
               `
             }
@@ -1795,11 +1849,11 @@ function renderLoginPortal(): string {
         <footer class="login-pane-foot">
           <span>同心咖啡厅</span>
           <span>·</span>
-          <span>双端本机同源实时互通</span>
+          <span>员工端与店长端实时同步</span>
           <span>·</span>
-          <span>WCAG 2.1 AA 无障碍</span>
+          <span>无障碍友好设计</span>
           <span>·</span>
-          <span>零个人隐私采集</span>
+          <span>不采集个人隐私</span>
         </footer>
       </div>
     </div>
@@ -1815,7 +1869,7 @@ function renderBaristaPortal(now: number): string {
   const running = activeSession();
   const runningForMe = running && running.employeeId === emp.id ? running : undefined;
   const handoverInfo = state.handoverByEmployee?.[emp.id];
-  const isReady = trained(emp.id);
+  const isReady = trained(emp.id) && !!anyAssignmentFor(emp.id);
   const [course0Done, course1Done] = getCourseTuple(state, emp.id);
 
   const myShifts = state.assignments
@@ -1868,14 +1922,16 @@ function renderBaristaPortal(now: number): string {
           </h1>
         </div>
         <div class="barista-top-actions" role="toolbar" aria-label="大卡无障碍与会话工具栏">
+          ${talkControl()}
           <button type="button" id="barista-read-page" class="btn-quiet" title="朗读本页全部无障碍大卡状态">
-            <span>朗读</span>
+            <span>读屏</span>
           </button>
           <div class="font-control" role="group" aria-label="大卡字号缩放比例">
             <button id="font-down" type="button" aria-label="缩小字体" title="缩小字号">A−</button>
             <button id="font-cycle" type="button" class="font-cycle-btn hide-sm" title="点击切换 100% / 125% / 150%" aria-label="当前字号 ${state.fontScale}%，点击循环切换">${state.fontScale}%</button>
             <button id="font-up" type="button" aria-label="放大字体" title="放大字号">A＋</button>
           </div>
+          ${renderThemeToggleBtn()}
           <div class="barista-account-wrap ${baristaMenuOpen ? "is-open" : ""}">
             <button type="button"
               id="barista-menu-btn"
@@ -1895,16 +1951,13 @@ function renderBaristaPortal(now: number): string {
 
       <main id="main" class="barista-main" tabindex="-1">
         <div id="stamp-toast-host" class="toast-host" aria-hidden="true"></div>
-        <p id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(notice)}</p>
+
 
         <div class="barista-large-grid">
           <!-- 大卡 1：今日我的班次与上岗打卡 -->
           <section class="bcard" id="bcard-shift-clock" aria-labelledby="bcard-title-1">
             <div class="bcard-head">
-              <div>
-                <h2 id="bcard-title-1">今日我的班次与上岗打卡</h2>
-                <p class="bcard-sub">与店长排班表实时同源 · 遇临时复诊或体力不适可零扣罚申请代班</p>
-              </div>
+              <h2 id="bcard-title-1">今日我的班次与上岗打卡</h2>
               <span class="badge-soft ${statusBadgeClass}">${statusBadgeText}</span>
             </div>
 
@@ -1936,7 +1989,7 @@ function renderBaristaPortal(now: number): string {
                         `;
                       })
                       .join("")
-                  : `<p class="bcard-empty-note">本周暂未排入固定班次，您仍可随时开启远程上岗模拟与计时。</p>`
+                  : `<p class="bcard-empty-note">本周暂未排入固定班次，您仍可随时开启远程上岗体验与计时。</p>`
               }
 
               ${
@@ -1983,7 +2036,7 @@ function renderBaristaPortal(now: number): string {
                         ? "远程上岗实时跳秒计时中"
                         : "本次远程上岗计时器"
                   }</span>
-                  <span class="bcard-timer-hint">${escapeHtml(emp.commPref || "读屏语音播报")} · 15秒自动防丢快照</span>
+                  <span class="bcard-timer-hint">${escapeHtml(emp.commPref || "读屏语音播报")}</span>
                 </div>
                 <strong id="live-timer" class="bcard-giant-num">${
                   runningForMe ? formatElapsed(runningForMe.startedAt, now) : "00:00"
@@ -2027,13 +2080,10 @@ function renderBaristaPortal(now: number): string {
             </div>
           </section>
 
-          <!-- 大卡 2：远程机器人吧台工作台（实时顾客呼叫队列 + 4颗多色大瓷砖 + 自定义文字代说） -->
+          <!-- 大卡 2：远程机器人吧台工作台 -->
           <section class="bcard" id="bcard-robot-desk" aria-labelledby="bcard-title-2">
             <div class="bcard-head">
-              <div>
-                <h2 id="bcard-title-2">远程机器人吧台工作台</h2>
-                <p class="bcard-sub">响应吧台实时顾客呼叫或输入文字代说，实时语音播报并同步店长日志</p>
-              </div>
+              <h2 id="bcard-title-2">远程机器人吧台工作台</h2>
               <span class="badge-soft is-blue" id="barista-robot-total">协同 ${totalRobotActions} 次</span>
             </div>
 
@@ -2049,7 +2099,7 @@ function renderBaristaPortal(now: number): string {
                       : ""
                   }
                 </div>
-                <button type="button" id="barista-sim-call-btn" class="btn-ghost">+ 模拟新顾客进店</button>
+                <button type="button" id="barista-sim-call-btn" class="btn-ghost">+ 模拟顾客呼叫</button>
               </div>
 
               <div class="call-queue-list" role="list">
@@ -2097,16 +2147,14 @@ function renderBaristaPortal(now: number): string {
             </div>
 
             <form id="barista-custom-tts-form" class="custom-tts-box" novalidate>
-              <label for="barista-custom-tts-input" class="custom-tts-label">
-                自定义文字代说（言语障碍 / 居家远程同胞输入任意句子，吧台机器人即刻语音念出）
-              </label>
+              <label for="barista-custom-tts-input" class="custom-tts-label">自定义文字代说</label>
               <div class="custom-tts-row">
                 <input id="barista-custom-tts-input"
                   data-focus-key="barista-custom-tts-input"
                   class="custom-tts-input"
                   type="text"
                   autocomplete="off"
-                  placeholder="输入代说句子，如：您好，热美式大约两分钟就好"
+                  placeholder="输入文字由吧台机器人播报…"
                   value="${escapeHtml(customTtsDraft)}">
                 <button type="submit" id="barista-custom-tts-btn" class="bcard-large-btn is-blue-btn custom-tts-submit">
                   ${ACTION_ICONS.speaker}
@@ -2116,40 +2164,33 @@ function renderBaristaPortal(now: number): string {
             </form>
           </section>
 
-          <!-- 大卡 3：一键呼叫店长紧急接管 (Alt+H) -->
+          <!-- 大卡 3：一键店长接管 (Alt+H) -->
           <section class="bcard" id="bcard-handover" aria-labelledby="bcard-title-3">
             <div class="bcard-head">
-              <div>
-                <h2 id="bcard-title-3">一键呼叫店长紧急接管</h2>
-                <p class="bcard-sub">全页面随时支持键盘快捷键 Alt+H 一键触发</p>
-              </div>
-              <span class="badge-soft is-amber">Alt+H 零扣罚保底</span>
+              <h2 id="bcard-title-3">紧急接管保障</h2>
+              <span class="badge-soft is-amber">Alt+H 零扣罚</span>
             </div>
 
-            <p class="bcard-reassure-copy">
-              身体不适或遇突发情况，点一下立刻由店长接管机器人，已上岗工时 100% 全额计入保底零扣罚。
-            </p>
-
-            <div class="bcard-handover-status">
+            <p class="bcard-reassure-line ${handoverInfo ? "is-active" : ""}">
               ${
                 handoverInfo
-                  ? `<span>当前已由<strong>门店店长接管吧台机器人</strong> · 您已累计的 <strong>${empMins} 分钟</strong> 工时已 100% 全额锁定入账，请安心休息。</span>`
-                  : `<span>当前状态：<strong>本人远程值守就绪</strong> · 已累计 ${empMins} 分钟工时实时受本机账本保护。</span>`
+                  ? `店长已接管吧台 · 已记 <strong>${empMins} 分钟</strong> 工时全额锁定保底。`
+                  : `突发不适随时切换店长接管，已记 <strong>${empMins} 分钟</strong> 工时 100% 保底零扣罚。`
               }
-            </div>
+            </p>
 
             ${
               handoverInfo
                 ? `
                 <button type="button" id="barista-resume-btn" class="bcard-large-btn is-tint is-full">
                   ${ACTION_ICONS.checkOn}
-                  <span>我已恢复状态，切回远程操控 (Alt+R)</span>
+                  <span>恢复远程操控 (Alt+R)</span>
                 </button>
               `
                 : `
                 <button type="button" id="barista-handover-btn" class="bcard-large-btn is-amber-btn is-full">
                   ${ACTION_ICONS.shield}
-                  <span>呼叫店长紧急接管机器人 (Alt+H)</span>
+                  <span>一键店长接管 (Alt+H)</span>
                 </button>
               `
             }
@@ -2158,10 +2199,7 @@ function renderBaristaPortal(now: number): string {
           <!-- 大卡 4：我的必修培训与本周预计报酬 -->
           <section class="bcard" id="bcard-training-pay" aria-labelledby="bcard-title-4">
             <div class="bcard-head">
-              <div>
-                <h2 id="bcard-title-4">我的必修培训与本周预计报酬</h2>
-                <p class="bcard-sub">课程完成状态与店长员工名册实时互通 · 工时按分钟精确折算</p>
-              </div>
+              <h2 id="bcard-title-4">必修培训与本周报酬</h2>
               <span class="badge-soft ${isReady ? "" : "is-amber"}">${Number(course0Done) + Number(course1Done)} / 2 已完成</span>
             </div>
 
@@ -2256,7 +2294,6 @@ function renderPendingSwapRequestsBanner(): string {
         <div class="swap-alert-title">
           ${ACTION_ICONS.alert}
           <strong>待处理代班申请（${pending.length}）</strong>
-          <span>自动按岗位技能匹配 + 本人可工作时段 + 当日单班零超负荷筛选合规同胞</span>
         </div>
       </div>
       <div class="swap-alert-list">
@@ -2284,7 +2321,7 @@ function renderPendingSwapRequestsBanner(): string {
                   <span class="swap-req-reason">原因：${escapeHtml(req.reason)}</span>
                 </div>
                 <div class="swap-req-controls">
-                  <label for="swap-cand-${req.id}" class="sr-only">选择合规顶班同胞</label>
+                  <label for="swap-cand-${req.id}" class="sr-only">选择符合排班条件的顶班同胞</label>
                   <select id="swap-cand-${req.id}" class="select-ctrl" data-swap-pick="${req.id}">
                     ${
                       candidates.length
@@ -2316,10 +2353,11 @@ function renderPendingSwapRequestsBanner(): string {
 function renderStationDutyStrip(): string {
   const running = activeSession();
   const pendingCount = pendingSwapRequests().length;
-  const stationDefs: { stationNo: string; title: string; role: Role; shiftCode: "M" | "A" | "E" }[] = [
-    { stationNo: "1 号工位", title: "1 号点单迎客位", role: "点单引导", shiftCode: "M" },
-    { stationNo: "2 号工位", title: "2 号出品播报位", role: "出品协助", shiftCode: "A" },
-    { stationNo: "3 号工位", title: "3 号客席陪伴位", role: "顾客陪伴", shiftCode: "E" },
+  const coop = computeStationCoopSeries(state.robotCounts, state.customSpeechCounts);
+  const stationDefs: { stationId: "s1" | "s2" | "s3"; stationNo: string; title: string; role: Role; shiftCode: "M" | "A" | "E" }[] = [
+    { stationId: "s1", stationNo: "1 号工位", title: "1 号点单迎客位", role: "点单引导", shiftCode: "M" },
+    { stationId: "s2", stationNo: "2 号工位", title: "2 号出品播报位", role: "出品协助", shiftCode: "A" },
+    { stationId: "s3", stationNo: "3 号工位", title: "3 号客席陪伴位", role: "顾客陪伴", shiftCode: "E" },
   ];
 
   return `
@@ -2327,15 +2365,15 @@ function renderStationDutyStrip(): string {
       <div class="station-strip-head">
         <div class="station-strip-title">
           ${NAV_ICONS.robot}
-          <h2>吧台机器人实时值守状态条</h2>
-          <span class="station-strip-meta">3 台门店协同机器人在线 · ${DAYS[selectedDay]}实时排班与远程连接映射</span>
+          <h2>工位值守</h2>
+          <span class="badge-soft is-blue">${DAYS[selectedDay]}</span>
         </div>
         <div class="station-strip-actions">
           <button type="button" class="btn-tint" id="auto-schedule">一键公平排班</button>
           <button type="button"
             class="${pendingCount > 0 ? "btn-amber" : "btn-ghost"}"
             id="goto-pending-swaps">
-            处理待审批调班${pendingCount > 0 ? ` (${pendingCount})` : ""}
+            调班审批${pendingCount > 0 ? ` (${pendingCount})` : ""}
           </button>
         </div>
       </div>
@@ -2355,10 +2393,10 @@ function renderStationDutyStrip(): string {
             const partner = partnerId ? employee(partnerId) : null;
             const isLive = running?.employeeId === emp.id;
             const ho = isHandover(emp.id);
-            const coopCount = getEmployeeRobotTotal(state, emp.id) + (partner ? getEmployeeRobotTotal(state, partner.id) : 0);
+            const coopCount = coop.stations.find(s => s.stationId === st.stationId)?.count ?? 0;
 
             const badgeCls = isLive ? "" : ho ? "is-amber" : "is-blue";
-            const badgeTxt = isLive ? "远程在岗中" : ho ? "店长接管保底" : "排班协同待命";
+            const badgeTxt = isLive ? "远程在岗中" : ho ? "店长接管保底" : "待命";
 
             return `
               <article class="station-card">
@@ -2374,7 +2412,7 @@ function renderStationDutyStrip(): string {
                     <b>${escapeHtml(emp.name)}（${emp.id}）</b>
                     ${partner ? `<span>· 搭档 ${escapeHtml(partner.name)}</span>` : ""}
                   </button>
-                  <span class="station-coop-pill">今日协同 ${coopCount} 次</span>
+                  <span class="station-coop-pill">协同 ${coopCount} 次</span>
                 </div>
               </article>
             `;
@@ -2385,13 +2423,206 @@ function renderStationDutyStrip(): string {
   `;
 }
 
+function renderOverviewChartsRow(now: number): string {
+  const weekly = computeWeeklyHoursSeries(state.assignments, state.sessions, state.handoverByEmployee, now);
+  const totalRegMins = weekly.reduce((sum, d) => sum + d.regularMinutes, 0);
+  const totalProtMins = weekly.reduce((sum, d) => sum + d.protectedMinutes, 0);
+  const totalWeekMins = totalRegMins + totalProtMins;
+  const activePeers = new Set(
+    state.sessions.filter(s => workMinutes(s, now) > 0).map(s => s.employeeId),
+  ).size;
+
+  const maxDayHours = Math.max(
+    6,
+    Math.ceil(Math.max(...weekly.map(d => d.totalMinutes / 60), 5) / 2) * 2,
+  );
+  const plotLeft = 30;
+  const plotRight = 436;
+  const plotTop = 20;
+  const plotBottom = 114;
+  const plotW = plotRight - plotLeft;
+  const plotH = plotBottom - plotTop;
+  const step = plotW / 7;
+  const barW = 24;
+
+  const trendPts = weekly.map((pt, idx) => {
+    const cx = Number((plotLeft + step * (idx + 0.5)).toFixed(1));
+    const totH = Math.min(plotH, ((pt.totalMinutes / 60) / maxDayHours) * plotH);
+    const cy = Number((plotBottom - totH).toFixed(1));
+    return { cx, cy, totH, pt, idx };
+  });
+
+  const areaPath = [
+    `M ${trendPts[0].cx} ${plotBottom}`,
+    ...trendPts.map(p => `L ${p.cx} ${p.cy}`),
+    `L ${trendPts[trendPts.length - 1].cx} ${plotBottom} Z`,
+  ].join(" ");
+  const polyPoints = trendPts.map(p => `${p.cx},${p.cy}`).join(" ");
+
+  const coop = computeStationCoopSeries(state.robotCounts, state.customSpeechCounts);
+  const calls = state.customerCalls || [];
+  const handledCalls = calls.filter(c => c.status === "handled").length;
+  const maxStationCount = Math.max(1, ...coop.stations.map(s => s.count));
+
+  return `
+    <section class="overview-charts-grid" aria-label="工时趋势与工位协同可视化图表">
+      <article class="panel-box chart-card" id="overview-hours-chart-card" aria-labelledby="hours-chart-title">
+        <div class="chart-card-head">
+          <h2 id="hours-chart-title">7 日在岗与保底工时趋势</h2>
+          <div class="chart-legend" aria-label="图表图例">
+            <span class="legend-item"><i class="legend-dot is-green" aria-hidden="true"></i>常规 ${(totalRegMins / 60).toFixed(1)}h</span>
+            <span class="legend-item"><i class="legend-dot is-amber" aria-hidden="true"></i>保底 ${(totalProtMins / 60).toFixed(1)}h</span>
+            <span class="legend-item"><i class="legend-dot is-blue" aria-hidden="true"></i>趋势线</span>
+          </div>
+        </div>
+
+        <div class="chart-kpi-inline">
+          <div class="chart-stat">
+            <div class="chart-stat-val">
+              <strong class="chart-big-num">${(totalWeekMins / 60).toFixed(1)}</strong>
+              <span class="kpi-unit">小时</span>
+            </div>
+            <span class="chart-stat-label">周核定总工时</span>
+          </div>
+          <div class="chart-stat">
+            <div class="chart-stat-val">
+              <strong class="chart-big-num is-amber-num">${(totalProtMins / 60).toFixed(1)}</strong>
+              <span class="kpi-unit">小时</span>
+            </div>
+            <span class="chart-stat-label">Alt+H 保底零扣罚</span>
+          </div>
+          <div class="chart-stat">
+            <div class="chart-stat-val">
+              <strong class="chart-big-num is-blue-num">${activePeers}</strong>
+              <span class="kpi-unit">位</span>
+            </div>
+            <span class="chart-stat-label">已出勤计薪同胞</span>
+          </div>
+        </div>
+
+        <div class="chart-svg-wrap" data-art="1">
+          <svg class="tally-svg" viewBox="0 0 448 140" role="img" aria-label="周一至周日在岗工时与保底工时柱状面积趋势图">
+            <defs>
+              <linearGradient id="tallyHoursAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--blue-accent)" stop-opacity="0.18"/>
+                <stop offset="100%" stop-color="var(--blue-accent)" stop-opacity="0.01"/>
+              </linearGradient>
+            </defs>
+            <line x1="${plotLeft}" y1="${plotTop}" x2="${plotRight}" y2="${plotTop}" stroke="var(--chart-grid)" stroke-dasharray="3 3" stroke-width="1"/>
+            <line x1="${plotLeft}" y1="${(plotTop + plotBottom) / 2}" x2="${plotRight}" y2="${(plotTop + plotBottom) / 2}" stroke="var(--chart-grid)" stroke-dasharray="3 3" stroke-width="1"/>
+            <line x1="${plotLeft}" y1="${plotBottom}" x2="${plotRight}" y2="${plotBottom}" stroke="var(--line)" stroke-width="1"/>
+
+            <text x="24" y="${plotTop + 3}" text-anchor="end" class="svg-axis-txt">${maxDayHours}h</text>
+            <text x="24" y="${(plotTop + plotBottom) / 2 + 3}" text-anchor="end" class="svg-axis-txt">${maxDayHours / 2}h</text>
+            <text x="24" y="${plotBottom + 3}" text-anchor="end" class="svg-axis-txt">0h</text>
+
+            <path d="${areaPath}" fill="url(#tallyHoursAreaGrad)"/>
+
+            ${trendPts
+              .map(({ cx, totH, pt, idx }) => {
+                const bx = Number((cx - barW / 2).toFixed(1));
+                const regH = Math.min(plotH, ((pt.regularMinutes / 60) / maxDayHours) * plotH);
+                const protH = Math.min(plotH - regH, ((pt.protectedMinutes / 60) / maxDayHours) * plotH);
+                const regY = Number((plotBottom - regH).toFixed(1));
+                const protY = Number((plotBottom - regH - protH).toFixed(1));
+                const valY = Math.max(12, Number((plotBottom - totH - 6).toFixed(1)));
+                const isSel = idx === selectedDay;
+                return `
+                  <g>
+                    <rect x="${bx}" y="${plotTop}" width="${barW}" height="${plotH}" rx="4" fill="var(--surface-subtle)"/>
+                    ${
+                      regH > 0
+                        ? `<rect x="${bx}" y="${regY}" width="${barW}" height="${Number(regH.toFixed(1))}" rx="4" fill="var(--green-bar)" fill-opacity="${isSel ? "0.96" : "0.78"}"/>`
+                        : ""
+                    }
+                    ${
+                      protH > 0
+                        ? `<rect x="${bx}" y="${protY}" width="${barW}" height="${Number(protH.toFixed(1))}" rx="4" fill="var(--amber-bar)"/>`
+                        : ""
+                    }
+                    <text x="${cx}" y="${valY}" text-anchor="middle" class="svg-val-txt">${(pt.totalMinutes / 60).toFixed(1)}</text>
+                    <text x="${cx}" y="132" text-anchor="middle" class="svg-day-txt ${isSel ? "is-active" : ""}">${pt.dayLabel}</text>
+                  </g>
+                `;
+              })
+              .join("")}
+
+            <polyline points="${polyPoints}" fill="none" stroke="var(--blue-accent)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+            ${trendPts
+              .map(
+                p =>
+                  `<circle cx="${p.cx}" cy="${p.cy}" r="2.8" fill="var(--card)" stroke="var(--blue-accent)" stroke-width="1.75"/>`,
+              )
+              .join("")}
+          </svg>
+        </div>
+      </article>
+
+      <article class="panel-box chart-card" id="overview-robot-chart-card" aria-labelledby="robot-chart-title">
+        <div class="chart-card-head">
+          <h2 id="robot-chart-title">三工位机器人今日协同分布</h2>
+          <span class="badge-soft is-blue">累计 ${coop.totalCount} 次</span>
+        </div>
+
+        <div class="chart-kpi-inline">
+          <div class="chart-stat">
+            <div class="chart-stat-val">
+              <strong class="chart-big-num is-green-num">${coop.totalCount}</strong>
+              <span class="kpi-unit">次</span>
+            </div>
+            <span class="chart-stat-label">双端语音协同</span>
+          </div>
+          <div class="chart-stat">
+            <div class="chart-stat-val">
+              <strong class="chart-big-num is-blue-num">${handledCalls} / ${calls.length}</strong>
+              <span class="kpi-unit">单</span>
+            </div>
+            <span class="chart-stat-label">顾客呼叫已响应</span>
+          </div>
+        </div>
+
+        <div class="chart-svg-wrap" data-art="1">
+          <svg class="tally-svg" viewBox="0 0 336 140" role="img" aria-label="三工位机器人今日协同分布迷你条形图">
+            ${coop.stations
+              .map((st, idx) => {
+                const rowY = 10 + idx * 45;
+                const barWFull = 336;
+                const fillW =
+                  st.count > 0 ? Math.max(14, Math.round((st.count / maxStationCount) * barWFull)) : 0;
+                const fillTone =
+                  st.tone === "green"
+                    ? "var(--green-bar)"
+                    : st.tone === "blue"
+                      ? "var(--blue-accent)"
+                      : "var(--amber-bar)";
+                return `
+                  <g>
+                    <text x="0" y="${rowY + 11}" class="svg-row-title">${st.title}</text>
+                    <text x="${barWFull}" y="${rowY + 11}" text-anchor="end" class="svg-row-meta">${st.count} 次 · ${st.sharePercent}%</text>
+                    <rect x="0" y="${rowY + 19}" width="${barWFull}" height="10" rx="5" fill="var(--surface-subtle)" stroke="var(--line)" stroke-width="0.8"/>
+                    ${
+                      fillW > 0
+                        ? `<rect x="0" y="${rowY + 19}" width="${fillW}" height="10" rx="5" fill="${fillTone}"/>`
+                        : ""
+                    }
+                  </g>
+                `;
+              })
+              .join("")}
+          </svg>
+        </div>
+      </article>
+    </section>
+  `;
+}
+
 function renderOverviewView(now: number): string {
   const pool = getSchedulePool();
   const totalMinutes = state.sessions.reduce((n, s) => n + workMinutes(s, now), 0);
   const totalCents = pool.reduce((n, e) => n + settlementCents(e, state.sessions, now), 0);
   const covered = new Set(state.assignments.map(a => a.shiftId)).size;
   const dayShifts = SHIFTS.filter(s => s.day === selectedDay);
-  const recentLogs = state.logs.slice(0, 5);
+  const recentLogs = state.logs.slice(0, 4);
 
   return `
     ${renderStationDutyStrip()}
@@ -2407,7 +2638,7 @@ function renderOverviewView(now: number): string {
           <strong class="kpi-num" id="live-assigned">${state.assignments.length} / 42</strong>
           <span class="kpi-unit">人次</span>
         </div>
-        <span class="kpi-foot">每日限排 1 班 · 零超负荷连轴</span>
+        <span class="kpi-foot">每日限 1 班</span>
       </div>
       <div class="kpi-cell">
         <div class="kpi-head">
@@ -2418,7 +2649,7 @@ function renderOverviewView(now: number): string {
           <strong class="kpi-num" id="live-covered">${covered} / 21</strong>
           <span class="kpi-unit">班次</span>
         </div>
-        <span class="kpi-foot">点单引导 · 出品协助 · 顾客陪伴</span>
+        <span class="kpi-foot">三工位双人编</span>
       </div>
       <div class="kpi-cell">
         <div class="kpi-head">
@@ -2429,7 +2660,7 @@ function renderOverviewView(now: number): string {
           <strong class="kpi-num" id="live-hours">${hoursLabel(totalMinutes)}</strong>
           <span class="kpi-unit">小时</span>
         </div>
-        <span class="kpi-foot">含常规在岗与紧急接管保底工时</span>
+        <span class="kpi-foot">常规 + 保底</span>
       </div>
       <div class="kpi-cell">
         <div class="kpi-head">
@@ -2439,16 +2670,17 @@ function renderOverviewView(now: number): string {
         <div class="kpi-val-row">
           <strong class="kpi-num" id="live-total-pay">${money(totalCents)}</strong>
         </div>
-        <span class="kpi-foot">按分钟精确折算 · 紧急接管零扣罚</span>
+        <span class="kpi-foot">零扣罚折算</span>
       </div>
     </section>
+
+    ${renderOverviewChartsRow(now)}
 
     <div class="overview-grid">
       <section class="panel-box" aria-labelledby="today-duty-title">
         <div class="panel-head">
           <div class="panel-title-group">
             <h2 id="today-duty-title">${DAYS[selectedDay]} 3 班次值守速览</h2>
-            <p>点击在岗同胞直达个人上岗控制台，或进入排班矩阵合规换人</p>
           </div>
           <div class="day-pill-bar" role="group" aria-label="切换速览星期">
             ${DAYS.map(
@@ -2500,10 +2732,9 @@ function renderOverviewView(now: number): string {
       <section class="panel-box" aria-labelledby="recent-logs-title">
         <div class="panel-head">
           <div class="panel-title-group">
-            <h2 id="recent-logs-title">双端实时协同与接管日志</h2>
-            <p>免刷新同步大卡端顾客呼叫响应、自定义文字代说、代班申请与接管保底</p>
+            <h2 id="recent-logs-title">双端实时协同日志</h2>
           </div>
-          <button type="button" class="btn-link" data-goto-view="voice">全部记录 (${state.logs.length})</button>
+          <button type="button" class="btn-link" data-goto-view="voice">全部 (${state.logs.length})</button>
         </div>
         <div class="log-list">
           ${recentLogs
@@ -2563,9 +2794,9 @@ function renderScheduleDrawer(): string {
       <div class="drawer-head">
         <div>
           <h2 id="drawer-title">${DAYS[targetShift.day]} · ${shiftPeriodName(targetShift)}（${targetShift.role}）</h2>
-          <p>时段 ${minutesLabel(targetShift.start)}–${minutesLabel(targetShift.end)} · 仅列该时段可工作且当日未排班同胞</p>
+          <p>${minutesLabel(targetShift.start)}–${minutesLabel(targetShift.end)}</p>
         </div>
-        <button type="button" class="btn-ghost" id="close-shift-drawer" aria-label="关闭合规候选人替换面板">关闭</button>
+        <button type="button" class="btn-ghost" id="close-shift-drawer" aria-label="关闭可排班候选人替换面板">关闭</button>
       </div>
 
       ${
@@ -2584,12 +2815,12 @@ function renderScheduleDrawer(): string {
           </div>
         `
           : `
-          <p class="toolbar-meta">当前点击的是空缺岗位槽，请从下方时段匹配且当日未排班的合规同胞中点击排入：</p>
+          <p class="toolbar-meta">选择符合排班条件的同胞排入：</p>
         `
       }
 
       <div class="drawer-swap-box">
-        <label for="manual-swap-select">${currentEmp ? `将「${escapeHtml(currentEmp.name)}」替换为合规空闲候选人：` : "选择合规空闲同胞排入本班："}</label>
+        <label for="manual-swap-select">${currentEmp ? `将「${escapeHtml(currentEmp.name)}」替换为符合排班条件的候选人：` : "选择符合排班条件的同胞排入本班："}</label>
         <div class="command-row">
           <select id="manual-swap-select" class="select-ctrl">
             ${compliantCandidates
@@ -2602,7 +2833,7 @@ function renderScheduleDrawer(): string {
           <button type="button" class="btn-ghost" id="confirm-manual-swap" ${compliantCandidates.length === 0 ? "disabled" : ""}>确认替换</button>
         </div>
 
-        <div class="candidate-list" aria-label="合规空闲候选同胞列表">
+        <div class="candidate-list" aria-label="可排班候选同胞列表">
           ${
             compliantCandidates.length
               ? compliantCandidates
@@ -2640,6 +2871,12 @@ function renderScheduleView(): string {
   return `
     ${renderPendingSwapRequestsBanner()}
 
+    <div class="schedule-compact" aria-label="快捷排班">
+      <select aria-label="岗位筛选" id="schedule-role">${['ALL', ...ROLES].map(role=>'<option value="'+role+'" '+(scheduleRoleFilter===role?'selected':'')+'>'+(role==='ALL'?'全部岗位':role)+'</option>').join('')}</select>
+      <button class="btn-tint" data-sched-action="auto-schedule">排班</button>
+      <button class="btn-ghost" data-sched-action="quick-cover">顶班</button>
+      <details><summary>更多</summary><div><button class="btn-ghost" data-sched-action="export-schedule-csv-btn">导出 CSV</button><button class="btn-ghost" data-sched-action="reset-roster">清空重排</button></div></details>
+    </div>
     <div class="toolbar-single" role="region" aria-label="排班操作工具栏">
       <div class="toolbar-group" role="group" aria-label="按岗位筛选排班行">
         ${(["ALL", ...ROLES] as const)
@@ -2696,7 +2933,7 @@ function renderScheduleView(): string {
                               data-shift-open="${s.id}"
                               data-emp-open="${emp.id}"
                               aria-pressed="${isCurrent}"
-                              aria-label="${DAYS[day]}${row.label}${s.role}，${escapeHtml(emp.name)}，点击打开合规候选人替换面板">
+                              aria-label="${DAYS[day]}${row.label}${s.role}，${escapeHtml(emp.name)}，点击打开可排班候选人替换面板">
                               <span class="shift-block-top"><b>${escapeHtml(emp.name)}</b><i>${statusTxt}</i></span>
                               <span class="shift-block-sub">${escapeHtml(emp.commPref || s.role)}</span>
                             </button>
@@ -2741,7 +2978,7 @@ function renderScheduleView(): string {
                       return `
                         <button type="button" class="shift-block ${trained(emp.id) ? "" : "needs-training"}" data-shift-open="${s.id}" data-emp-open="${emp.id}">
                           <span class="shift-block-top"><b>${escapeHtml(emp.name)}（${emp.id}）</b><i>调班</i></span>
-                          <span class="shift-block-sub">点击选择合规候选人替换 · ${escapeHtml(emp.commPref || s.role)}</span>
+                          <span class="shift-block-sub">${escapeHtml(emp.commPref || s.role)}</span>
                         </button>
                       `;
                     })
@@ -2769,8 +3006,7 @@ function renderAddStaffModal(): string {
     <section class="add-staff-card" aria-labelledby="add-staff-title">
       <div class="panel-head">
         <div class="panel-title-group">
-          <h2 id="add-staff-title">新增同胞员工档案（落入本机持久化并可直接登录大卡端）</h2>
-          <p>仅登记工作姓名、适配岗位与本人可工作时段，零身份证号、手机号或个人医疗隐私采集</p>
+          <h2 id="add-staff-title">新增同胞员工档案</h2>
         </div>
         <button type="button" class="btn-ghost" id="cancel-add-staff">收起表单</button>
       </div>
@@ -3045,11 +3281,11 @@ function renderStaffView(now: number): string {
       <section class="console-card" aria-labelledby="console-person-title">
         <div class="console-person-head">
           <span class="person-avatar" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><circle cx="12" cy="8" r="3.4" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6"/><path d="M5.5 19c0-3.1 2.9-5.2 6.5-5.2s6.5 2.1 6.5 5.2" stroke="#18181b" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none"><circle cx="12" cy="8" r="3.4" fill="var(--blue-soft)" stroke="var(--blue-accent)" stroke-width="1.6"/><path d="M5.5 19c0-3.1 2.9-5.2 6.5-5.2s6.5 2.1 6.5 5.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
           </span>
           <div class="console-person-meta">
             <h2 id="console-person-title">${escapeHtml(current.name)}（${current.id}）档案与上岗台</h2>
-            <p>${escapeHtml(current.commPref || "读屏语音播报")} · 本周排班 ${empShifts.length} 班次 · 累计 ${empMins} 分钟（${money(empPay)}）</p>
+            <p>${escapeHtml(current.commPref || "读屏语音播报")} · 周排 ${empShifts.length} 班 · ${empMins} 分钟（${money(empPay)}）</p>
           </div>
           <label for="employee-select" class="sr-only">快速切换控制台员工</label>
           <select id="employee-select" class="select-ctrl" style="width:auto">
@@ -3061,8 +3297,7 @@ function renderStaffView(now: number): string {
 
         <div class="console-subbox">
           <div class="console-subhead">
-            <h3>1. 适配岗位与可工作时段档案编辑</h3>
-            <span>保存后下次排班立即生效</span>
+            <h3>1. 适配岗位与可工作时段</h3>
           </div>
           <div class="profile-edit-stack">
             <div class="check-group" role="group" aria-label="编辑适配岗位">
@@ -3124,7 +3359,7 @@ function renderStaffView(now: number): string {
             </button>
             <button type="button" class="btn-ghost" id="clock-pause" ${!runningForCurrent ? "disabled" : ""}>暂停记账</button>
             <button type="button" class="btn-ghost" id="clock-out" ${!runningForCurrent ? "disabled" : ""}>结束上岗</button>
-            <button type="button" class="btn-ghost" id="demo-session">补录 1.5h 班次</button>
+            <button type="button" class="btn-ghost" id="demo-session">试算 90 分钟</button>
           </div>
           <div class="console-btn-row" style="margin-top:8px">
             ${
@@ -3132,7 +3367,7 @@ function renderStaffView(now: number): string {
                 ? `<button type="button" class="btn-ghost" id="resume-remote">恢复远程操控 (Alt+R)</button>`
                 : `<button type="button" class="btn-amber" id="handover-btn">店长紧急接管 (Alt+H)</button>`
             }
-            <button type="button" class="btn-ghost" id="netdrop-btn">断网快照自检</button>
+            <button type="button" class="btn-ghost" id="netdrop-btn">断网保护检查</button>
           </div>
         </div>
       </section>
@@ -3176,22 +3411,22 @@ function renderPayrollView(now: number): string {
       <div class="kpi-cell">
         <span class="kpi-label">常规在岗工时</span>
         <div class="kpi-val-row"><strong class="kpi-num">${(storeRegularMins / 60).toFixed(2)}</strong><span class="kpi-unit">小时（${storeRegularMins} 分钟）</span></div>
-        <span class="kpi-foot">远程正常打卡累计时段</span>
+        <span class="kpi-foot">远程打卡累计</span>
       </div>
       <div class="kpi-cell">
         <span class="kpi-label">紧急接管保底工时</span>
         <div class="kpi-val-row"><strong class="kpi-num">${(storeProtectedMins / 60).toFixed(2)}</strong><span class="kpi-unit">小时（${storeProtectedMins} 分钟）</span></div>
-        <span class="kpi-foot">Alt+H 店长接管 0 扣罚全额计入</span>
+        <span class="kpi-foot">Alt+H 零扣罚</span>
       </div>
       <div class="kpi-cell">
         <span class="kpi-label">合计计薪工时</span>
         <div class="kpi-val-row"><strong class="kpi-num" id="live-hours">${(storeTotalMins / 60).toFixed(2)}</strong><span class="kpi-unit">小时（常规+保底）</span></div>
-        <span class="kpi-foot">共 ${storeTotalMins} 分钟核定入账</span>
+        <span class="kpi-foot">共 ${storeTotalMins} 分钟</span>
       </div>
       <div class="kpi-cell">
         <span class="kpi-label">预计实发薪资总额</span>
         <div class="kpi-val-row"><strong class="kpi-num" id="live-total-pay">${money(storeTotalCents)}</strong></div>
-        <span class="kpi-foot">按分钟精确折算 · 支持导出 CSV</span>
+        <span class="kpi-foot">分钟级折算</span>
       </div>
     </section>
 
@@ -3201,7 +3436,7 @@ function renderPayrollView(now: number): string {
         <input id="payroll-search" data-focus-key="payroll-search" class="input-ctrl" type="search" placeholder="搜索员工姓名 / 工号 / 岗位…" value="${escapeHtml(payrollSearch)}">
         <label for="payroll-sort" class="sr-only">薪资表排序方式</label>
         <select id="payroll-sort" class="select-ctrl">
-          <option value="none" ${activeSortToken === "none" ? "selected" : ""}>默认名册顺序（点击任意表头 3 态排序）</option>
+          <option value="none" ${activeSortToken === "none" ? "selected" : ""}>默认名册顺序</option>
           <option value="total:asc" ${activeSortToken === "total:asc" ? "selected" : ""}>按合计计薪工时：从小到大 ↑</option>
           <option value="total:desc" ${activeSortToken === "total:desc" ? "selected" : ""}>按合计计薪工时：从大到小 ↓</option>
           <option value="pay:asc" ${activeSortToken === "pay:asc" ? "selected" : ""}>按预计实发薪酬：从小到大 ↑</option>
@@ -3260,7 +3495,7 @@ function renderPayrollView(now: number): string {
                       <td class="num-col"><b>${money(payCents)}</b></td>
                       <td>
                         <div class="toolbar-group">
-                          <button type="button" class="btn-ghost" data-add-30="${emp.id}">+30分钟</button>
+                          <button type="button" class="btn-ghost" data-add-30="${emp.id}">试算 30 分钟</button>
                           <button type="button" class="btn-link" data-open-staff="${emp.id}">档案台</button>
                         </div>
                       </td>
@@ -3309,15 +3544,14 @@ function renderVoiceView(): string {
         <div class="panel-head">
           <div class="panel-title-group">
             <h2 id="voice-cmd-title">语音与自然语言口令执行台</h2>
-            <p>支持语音识别与键盘口令同权直达真实业务：申请代班、指定排班、薪资汇总播报、CSV 导出</p>
           </div>
           <button type="button" class="btn-tint" id="voice">${listening ? "停止倾听" : "开启语音识别"}</button>
         </div>
 
         <form id="command-form">
-          <label for="command" class="field-label">输入自然语言无障碍口令（按回车立即执行）</label>
+          <label for="command" class="field-label">自然语言口令</label>
           <div class="command-row">
-            <input id="command" data-focus-key="voice-command" class="input-ctrl" type="text" autocomplete="off" placeholder="例如：帮安然申请代班 / 播报今日薪资汇总 / 导出排班表 / 给思远排班">
+            <input id="command" value="${escapeHtml(voiceDraft)}" data-focus-key="voice-command" class="input-ctrl" type="text" autocomplete="off" placeholder="输入口令，如：帮安然申请代班 / 播报今日薪资汇总">
             <button type="submit" class="btn-ghost" id="command-submit">执行口令</button>
           </div>
         </form>
@@ -3351,8 +3585,7 @@ function renderVoiceView(): string {
 
         <div class="console-subbox" style="margin-top:12px">
           <div class="console-subhead">
-            <h3>支持的自然语言口令语法速查</h3>
-            <span>支持工号与全名识别（含新增员工）</span>
+            <h3>常用口令示例</h3>
           </div>
           <div class="course-row"><span>代班与排班</span><span>「帮安然申请代班」「给思远排班」「一键公平排班」</span></div>
           <div class="course-row"><span>薪资与导出</span><span>「播报今日薪资汇总」「导出排班表」「导出薪资单」</span></div>
@@ -3364,7 +3597,6 @@ function renderVoiceView(): string {
         <div class="panel-head">
           <div class="panel-title-group">
             <h2 id="voice-stream-title">口令与双端协同日志表</h2>
-            <p>全部店长端与残疾人大卡端的顾客互动、文字代说、代班审批与接管回执同源留存（点表头 3 态排序）</p>
           </div>
           <button type="button" class="btn-ghost" id="clear-voice-logs" ${state.logs.length === 0 ? "disabled" : ""}>清空记录</button>
         </div>
@@ -3460,6 +3692,7 @@ function renderManagerPortal(now: number): string {
           </button>
           <div class="sb-divider" aria-hidden="true"></div>
           <nav class="sb-nav" aria-label="主导航">
+            ${window.top===window.self?'<a class="sb-link" href="'+(location.hostname.endsWith('.citygenius.top')?'https://hub.citygenius.top':'http://'+location.hostname+':4180')+'/studio?agent=34" title="返回对话"><span class="sb-ico">'+NAV_ICONS.voice+'</span><span class="sb-label">返回对话</span></a>':''}
             ${VALID_VIEWS.map(v => {
               const m = VIEW_META[v];
               const active = state.currentView === v;
@@ -3485,10 +3718,10 @@ function renderManagerPortal(now: number): string {
           <button type="button"
             id="sb-switch-barista"
             class="sb-toggle"
-            title="切换为残疾人大卡端"
-            aria-label="切残疾人大卡端">
+            title="切换为员工端"
+            aria-label="员工上岗">
             <span class="sb-ico">${NAV_ICONS.barista}</span>
-            <span class="sb-label">切残疾人大卡端</span>
+            <span class="sb-label">员工上岗</span>
           </button>
           <button type="button"
             id="sb-logout-btn"
@@ -3525,6 +3758,7 @@ function renderManagerPortal(now: number): string {
             }
           </div>
           <div class="a11y-controls" role="toolbar" aria-label="无障碍与紧急接管工具栏">
+            ${talkControl()}
             <button id="read-page" class="btn-quiet" type="button" title="语音播报当前页面核心摘要">
               <span>朗读</span>
             </button>
@@ -3538,12 +3772,13 @@ function renderManagerPortal(now: number): string {
                 ? `<button id="top-handover-btn" class="btn-ghost" type="button" title="恢复远程操控权限 (Alt+R)">恢复远程</button>`
                 : `<button id="top-handover-btn" class="btn-amber" type="button" aria-label="紧急接管 (Alt+H)" title="一键呼叫店长紧急接管并锁定工时 (Alt+H)">紧急接管</button>`
             }
+            ${renderThemeToggleBtn()}
           </div>
         </header>
 
         <main id="main" tabindex="-1">
           <div id="stamp-toast-host" class="toast-host" aria-hidden="true"></div>
-          <p id="live" class="sr-only" role="status" aria-live="polite" aria-atomic="true">${escapeHtml(notice)}</p>
+
           ${viewBody}
         </main>
         <div class="mobile-bottom-spacer" aria-hidden="true"></div>
@@ -3571,6 +3806,7 @@ function renderManagerPortal(now: number): string {
 
 function render(fallbackFocusId?: string) {
   const focusSnap = captureFocus(fallbackFocusId);
+  document.documentElement.dataset.theme = currentTheme;
   document.documentElement.style.setProperty("--fs-scale", String(state.fontScale / 100));
   document.title = "同心咖啡厅 · 无障碍双端工作台";
 
@@ -3624,6 +3860,9 @@ function render(fallbackFocusId?: string) {
 function bindLoginEvents() {
   document.querySelector("#font-up")?.addEventListener("click", () => changeFont(1));
   document.querySelector("#font-down")?.addEventListener("click", () => changeFont(-1));
+  document.querySelectorAll<HTMLElement>("[data-theme-toggle]").forEach(btn =>
+    btn.addEventListener("click", toggleTheme),
+  );
 
   document.querySelectorAll<HTMLElement>("[data-login-tab]").forEach(tab =>
     tab.addEventListener("click", () => {
@@ -3678,6 +3917,9 @@ function bindBaristaEvents() {
   document.querySelector("#font-up")?.addEventListener("click", () => changeFont(1));
   document.querySelector("#font-down")?.addEventListener("click", () => changeFont(-1));
   document.querySelector("#font-cycle")?.addEventListener("click", cycleFontScale);
+  document.querySelectorAll<HTMLElement>("[data-theme-toggle]").forEach(btn =>
+    btn.addEventListener("click", toggleTheme),
+  );
 
   document.querySelector("#barista-menu-btn")?.addEventListener("click", () => {
     baristaMenuOpen = !baristaMenuOpen;
@@ -3784,6 +4026,9 @@ function bindManagerEvents() {
   document.querySelector("#read-page")?.addEventListener("click", readPage);
   document.querySelector("#font-up")?.addEventListener("click", () => changeFont(1));
   document.querySelector("#font-down")?.addEventListener("click", () => changeFont(-1));
+  document.querySelectorAll<HTMLElement>("[data-theme-toggle]").forEach(btn =>
+    btn.addEventListener("click", toggleTheme),
+  );
   document.querySelector("#top-handover-btn")?.addEventListener("click", () => {
     if (isHandover(selectedEmployee)) resumeRemote(selectedEmployee);
     else handoverSupervisor(selectedEmployee);
@@ -3797,7 +4042,7 @@ function bindManagerEvents() {
       sec?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       const firstBtn = document.querySelector<HTMLButtonElement>("[data-approve-swap]");
       firstBtn?.focus();
-      announce(`当前有 ${pending.length} 条待审批代班申请，点击「一键智能顶班」即可立即完成合规换班。`, true, {
+      announce(`当前有 ${pending.length} 条待审批代班申请，点击「一键智能顶班」即可立即完成换班。`, true, {
         tag: "待处理代班申请",
         tone: "amber",
       });
@@ -3851,6 +4096,8 @@ function bindManagerEvents() {
   document.querySelector("#quick-cover")?.addEventListener("click", quickCoverShift);
   document.querySelector("#export-schedule-csv-btn")?.addEventListener("click", exportScheduleCsv);
   document.querySelector("#reset-roster")?.addEventListener("click", resetRoster);
+  document.querySelector<HTMLSelectElement>('#schedule-role')?.addEventListener('change',event=>{scheduleRoleFilter=(event.target as HTMLSelectElement).value as 'ALL'|Role;render('schedule-role')})
+  document.querySelectorAll<HTMLElement>('[data-sched-action]').forEach(btn=>btn.onclick=()=>{btn.closest('details')?.removeAttribute('open');document.getElementById(btn.dataset.schedAction!)?.click()})
   document.querySelectorAll<HTMLElement>("[data-sched-role]").forEach(btn =>
     btn.addEventListener("click", () => {
       scheduleRoleFilter = btn.dataset.schedRole as "ALL" | Role;
@@ -3871,7 +4118,7 @@ function bindManagerEvents() {
       scheduleDrawerOpen = true;
       render();
       const s = shift(selectedShiftId);
-      announce(`已打开${DAYS[s.day]}${shiftPeriodName(s)}（${employee(selectedEmployee).name}）合规候选人替换面板。`);
+      announce(`已打开${DAYS[s.day]}${shiftPeriodName(s)}（${employee(selectedEmployee).name}）可排班候选人替换面板。`);
     }),
   );
   document.querySelectorAll<HTMLElement>("[data-shift-empty]").forEach(btn =>
@@ -4024,7 +4271,7 @@ function bindManagerEvents() {
   document.querySelector("#clock-pause")?.addEventListener("click", pauseClock);
   document.querySelector("#clock-out")?.addEventListener("click", clockOut);
   document.querySelector("#demo-session")?.addEventListener("click", () =>
-    addMinutesToEmployee(selectedEmployee, 90, "补录 1.5h 班次"),
+    previewMinutes(selectedEmployee,90),
   );
   document.querySelector("#handover-btn")?.addEventListener("click", () => handoverSupervisor(selectedEmployee));
   document.querySelector("#resume-remote")?.addEventListener("click", () => resumeRemote(selectedEmployee));
@@ -4083,7 +4330,7 @@ function bindManagerEvents() {
   });
   document.querySelector("#export-csv-btn")?.addEventListener("click", exportPayrollCsv);
   document.querySelectorAll<HTMLElement>("[data-add-30]").forEach(btn =>
-    btn.addEventListener("click", () => addMinutesToEmployee(btn.dataset.add30!, 30, "薪资台补录30分钟")),
+    btn.addEventListener("click", () => previewMinutes(btn.dataset.add30!,30)),
   );
 
   // Voice & command center
@@ -4094,6 +4341,7 @@ function bindManagerEvents() {
     if (!input) return;
     const raw = input.value;
     input.value = "";
+    voiceDraft='';
     executeVoiceText(raw);
   });
   document.querySelectorAll<HTMLElement>("[data-quick-cmd]").forEach(btn =>
@@ -4166,8 +4414,18 @@ setInterval(() => {
   if (tickCount % 15 === 0) persist();
 }, 1000);
 
-// Cross-tab real-time sync via storage event (tongxin.cafe.v2)
+// Cross-tab real-time sync via storage event (tongxin.cafe.v2 + cafe-theme)
 window.addEventListener("storage", e => {
+  if (e.key === THEME_STORAGE_KEY || !e.key) {
+    const syncedTheme = loadThemePreference();
+    if (syncedTheme !== currentTheme) {
+      applyThemeToDom(syncedTheme, false);
+    }
+    if (e.key === THEME_STORAGE_KEY) {
+      render();
+      return;
+    }
+  }
   if (e.key && e.key !== STATE_STORAGE_KEY && e.key !== AUTH_STORAGE_KEY) return;
   state = loadState();
   profileEditEmpId = "";
@@ -4176,9 +4434,46 @@ window.addEventListener("storage", e => {
   render();
 });
 
+// Only accept requests from the configured parent. Shift changes require a local confirmation.
+window.addEventListener('message',ev=>{
+ if(window.parent===window || ev.source!==window.parent || ev.data?.type!=='cafe:request')return
+ const parent=location.hostname.endsWith('.citygenius.top')?'https://hub.citygenius.top':((import.meta as ImportMeta & {env:{VITE_HUB_ORIGIN?:string}}).env.VITE_HUB_ORIGIN||'http://'+location.hostname+':4180')
+ if(ev.origin!==parent)return
+ const p=ev.data.payload;if(!p||typeof p!=='object')return
+ if(currentPortal==='login'){announce('请先选择员工或店长身份，再操作工作台。',false,{tag:'请选择身份'});return}
+ const id=p.employeeId||activeContextEmployeeId();if(!getSchedulePool().some(x=>x.id===id))return
+ if(currentPortal==='barista'&&id!==baristaEmployeeId){announce('员工端只能操作本人的班次。',false,{tag:'未执行'});return}
+ if(p.fontScale&&[100,125,150].includes(+p.fontScale))setExplicitFontScale(+p.fontScale)
+ if(p.action==='auto_schedule'&&currentPortal==='manager'){navigateTo('schedule');schedule();return}
+ const keys:Record<string,string>={clock_in:'开始上岗',clock_out:'结束本班',handover_supervisor:'呼叫店长',resume_remote:'恢复上岗'}
+ if(currentPortal==='barista'&&keys[p.action]){access.accept(keys[p.action]);return}
+ if(currentPortal==='manager'&&p.action && p.action!=='set_font_scale'){selectedEmployee=id;profileEditEmpId='';navigateTo('staff')}
+ const target:Record<string,string>={complete_training:currentPortal==='barista'?'barista-course-1':'training-check',clock_in:'clock-in',clock_out:'clock-out',handover_supervisor:'handover-btn',resume_remote:'resume-remote',select_employee:'staff-search'}
+ const btn=document.getElementById(target[p.action]);if(btn){btn.scrollIntoView({block:'center'});btn.focus({preventScroll:true});if(!matchMedia('(prefers-reduced-motion:reduce)').matches)btn.animate([{boxShadow:'0 0 0 3px #3093e966'},{boxShadow:'none'}],600);announce('已定位到'+employee(id).name+'，请在工作台确认操作。',false,{tag:'待确认'})}
+})
 // Global keyboard shortcuts: ⌘B / Ctrl+B toggle sidebar, Alt+H supervisor handover, Alt+R resume, Alt+1..5 switch views
+const access=setupAccess(()=>currentPortal==='barista',msg=>announce(msg,true),()=>{silence();conversation.stop()});
+const conversation=createConversation(()=>{
+  const isStaff=currentPortal==='barista';const id=activeContextEmployeeId();
+  const rows=state.assignments.filter(a=>!isStaff||a.employeeId===id).map(a=>{const s=shift(a.shiftId);return DAYS[s.day]+s.start/60+'-'+s.end/60+' '+employee(a.employeeId).name})
+  return (isStaff?'员工':'店长')+'，当前员工'+employee(id).name+'，培训'+(trained(id)?'已完成':'未完成')+'。本周：'+rows.join('，')
+},text=>access.accept(text))
+document.addEventListener('cafe-conversation',()=>{if(currentPortal==='barista')talk()});
+notifyHost();
+function talkControl(){const key=shortcut();return '<button class="voice-launch" type="button" aria-label="语音助手 '+key+'" aria-keyshortcuts="'+key+'" title="语音助手 · '+key+'"><span class="voice-orb" aria-hidden="true"><i></i><i></i><i></i><svg viewBox="0 0 40 40"><path d="M9 20h2m3-5v10m4-15v20m4-17v14m4-11v8m3-4h2" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round"/></svg></span></button>'}
+window.addEventListener('message',ev=>{if(window.parent===window||ev.source!==window.parent||currentPortal==='login')return;const parentOrigin=location.hostname.endsWith('.citygenius.top')?'https://hub.citygenius.top':'http://'+location.hostname+':4180';if(ev.origin!==parentOrigin)return;if(ev.data==='cafe:talk')talk();if(ev.data==='cafe:stop'){conversation.stop();access.close()}})
+function talk(){if(document.querySelector('.access-panel[open]')){access.close();return}if(listening){recognition?.stop();return}silence();void conversation.toggle()}
+document.addEventListener('click',e=>{if(e.target instanceof Element&&e.target.closest('.voice-launch')){if(currentPortal==='barista'&&!conversation.visible())access.open();else talk()}})
 window.addEventListener("keydown", e => {
   if (currentPortal === "login") return;
+  if(currentPortal==='barista' && e.altKey && !e.repeat && !e.ctrlKey && !e.metaKey){
+    if(e.code==='KeyM'){e.preventDefault();access.open();return}
+    if(e.code==='KeyS'){e.preventDefault();readPage();return}
+  }
+  if(document.querySelector('.access-panel[open]'))return;
+  if(e.key==='Escape')silence();
+  if(e.key==='Escape'&&conversation.visible()){conversation.stop();return}
+  if(keyName(e)===shortcut()&&!e.repeat){e.preventDefault();talk();return}
   if (currentPortal === "manager" && (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "b") {
     e.preventDefault();
     toggleSidebar();

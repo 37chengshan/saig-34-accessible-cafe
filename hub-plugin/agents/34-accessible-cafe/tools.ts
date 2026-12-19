@@ -10,7 +10,6 @@ export const schema = z.object({
       'complete_training',
       'clock_in',
       'clock_out',
-      'add_demo_90m',
       'handover_supervisor',
       'resume_remote',
       'set_font_scale',
@@ -26,4 +25,4 @@ export const schema = z.object({
 })
 
 export const instruction =
-  '根据用户指令更新右侧无障碍排班与远程上岗工作台：排班填 action="auto_schedule"，选人填 employeeId（E01..E20，如安然=E01、晨曦=E02、嘉树=E03、雨禾=E04、思远=E05），培训打卡填 action="complete_training"，开始/结束上岗填 clock_in/clock_out，呼叫店长接管填 handover_supervisor，恢复上岗填 resume_remote，调整字号填 set_font_scale 与 fontScale。严禁包含真实个人信息或不尊重措辞。'
+  '右侧嵌入同心咖啡厅真实工作台。只发起操作请求，打卡、培训和接管必须本人核对，不能声称已经完成或虚构薪资。排班填 action="auto_schedule"，选人填 employeeId（E01..E20，如安然=E01、晨曦=E02、嘉树=E03、雨禾=E04、思远=E05），培训打卡填 action="complete_training"，开始/结束上岗填 clock_in/clock_out，呼叫店长接管填 handover_supervisor，恢复上岗填 resume_remote，调整字号填 set_font_scale 与 fontScale。严禁包含真实个人信息或不尊重措辞。'

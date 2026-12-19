@@ -29,7 +29,8 @@
 [下载交互图源](docs/architecture.html)（保存后用浏览器打开）
 
 - 前端：TypeScript 和 Vite 构建角色入口，`scheduler.ts` 排班，`model.ts` 核算工时与报酬。
-- 服务：独立版用 Vite 预览静态页面，核心排班与计时在浏览器完成，不需要业务数据库服务。
+- 服务：独立版由 Vite 在本机同端口提供网页和 /api/cafe/voice/read、/api/cafe/voice/turn。启动前在服务端环境设置 DEEPSEEK_TOOLS_API_KEY 与 OPENDESIGN_API_KEY；不填仍可试用 43 段预录素材、系统朗读和文字口令。不得将密钥写入前端或提交仓库。
+- 结算：默认 0 分钟，旧示例与补录记录隔离保留，不计薪；30/90 分钟试算不入账。模拟顾客呼叫用于演练，不是真实订单。
 - 存储：`store.ts` 将班次、培训、工时与体验会话存入本机 localStorage；不同设备不自动同步。
 - 语音：浏览器 SpeechRecognition 识别口令，`voice.ts` 解析动作，系统语音可朗读。扩展版可用预录音频与平台朗读接口，独立排班不依赖文本模型。
 

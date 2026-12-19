@@ -1,4 +1,4 @@
-// #34 助残机器人咖啡厅远程上岗排班、精确结算与语音口令核心引擎（与 item60-accessible-cafe 同源算法）
+// 同心咖啡厅远程上岗排班、精确结算与语音口令核心逻辑
 
 export const DAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
 export const ROLES = ['点单引导', '出品协助', '顾客陪伴']
@@ -161,7 +161,7 @@ export function parseVoice(raw, currentEmployeeId = 'E01') {
     return { type: 'handover', employeeId: findEmployeeByText(text) ?? currentEmployeeId }
   if (/恢复上岗|继续上岗|恢复远程/.test(text))
     return { type: 'resume', employeeId: findEmployeeByText(text) ?? currentEmployeeId }
-  if (/90分钟|演示记录|演示工时/.test(text))
+  if (/90分钟|体验记录|体验工时/.test(text))
     return { type: 'demo90', employeeId: findEmployeeByText(text) ?? currentEmployeeId }
   if (/结算|工资|工时汇总/.test(text)) return { type: 'settlement' }
   if (/培训打卡|完成培训/.test(text))

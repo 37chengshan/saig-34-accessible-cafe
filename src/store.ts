@@ -26,6 +26,7 @@ import {
 import { buildSchedule } from "./scheduler.ts";
 
 export interface Persisted {
+  excludedSamples?: WorkSession[];
   assignments: Assignment[];
   customEmployees: Employee[];
   employeeOverrides: Record<string, EmployeeProfilePatch>;
@@ -55,21 +56,21 @@ function buildWarmDemoSessions(assignments: Assignment[], now: number): WorkSess
     note: string;
     protectedMinutes?: number;
   }[] = [
-    { empId: "E01", minutes: 180, hoursAgo: 52, note: "周一早班远程点单引导" },
-    { empId: "E02", minutes: 240, hoursAgo: 48, note: "周一下午出品协助值守" },
-    { empId: "E03", minutes: 180, hoursAgo: 42, note: "周一晚间顾客陪伴满勤" },
-    { empId: "E04", minutes: 180, hoursAgo: 30, note: "周二早班远程点单引导" },
-    { empId: "E05", minutes: 210, hoursAgo: 26, note: "周二下午出品协助值守" },
+    { empId: "E01", minutes: 180, hoursAgo: 140, note: "周一早班远程点单引导" },
+    { empId: "E02", minutes: 240, hoursAgo: 116, note: "周二下午出品协助值守" },
+    { empId: "E03", minutes: 180, hoursAgo: 92, note: "周三晚间顾客陪伴满勤" },
+    { empId: "E04", minutes: 180, hoursAgo: 74, note: "周四早班远程点单引导" },
+    { empId: "E05", minutes: 210, hoursAgo: 50, note: "周五下午出品协助值守" },
     {
       empId: "E06",
       minutes: 150,
-      hoursAgo: 20,
-      note: "周二晚间顾客陪伴（含接管保底60分钟）",
+      hoursAgo: 26,
+      note: "周六晚间顾客陪伴（含接管保底60分钟）",
       protectedMinutes: 60,
     },
-    { empId: "E07", minutes: 180, hoursAgo: 12, note: "周三早班远程点单引导" },
-    { empId: "E08", minutes: 120, hoursAgo: 7, note: "周三下午出品协助值守" },
-    { empId: "E01", minutes: 90, hoursAgo: 3, note: "周三远程协同引导" },
+    { empId: "E07", minutes: 180, hoursAgo: 10, note: "周日早班远程点单引导" },
+    { empId: "E08", minutes: 120, hoursAgo: 95, note: "周三下午出品协助值守" },
+    { empId: "E01", minutes: 90, hoursAgo: 46, note: "周五远程协同引导" },
   ];
   return sampleSpecs.map((spec, idx) => {
     const end = now - spec.hoursAgo * 3600_000;
@@ -121,8 +122,8 @@ function buildWarmDemoLogs(now: number): ActivityLog[] {
       id: "log-init-5",
       at: now - 180 * 60_000,
       kind: "payroll",
-      tag: "断网快照自检",
-      text: "本机每 15 秒自动写入断网防丢快照已就绪，网络波动时机器人自动驻留安全位并保留工时。",
+      tag: "断网保护检查",
+      text: "每 15 秒自动保存防断网记录已就绪，网络波动时机器人自动驻留安全位并保留工时。",
     },
   ];
 }
@@ -259,8 +260,7 @@ export function applyRobotQuickAction(
     : undefined;
   if (!targetCall) {
     targetCall =
-      state.customerCalls.find(c => c.status === "pending" && c.suggestedAction === meta.id) ??
-      state.customerCalls.find(c => c.status === "pending");
+      state.customerCalls.find(c => c.status === "pending" && c.suggestedAction === meta.id);
   }
   if (targetCall) {
     targetCall.status = "handled";
@@ -485,7 +485,7 @@ export function approveSwapRequest(
     at: now,
     kind: "schedule",
     tag: "智能顶班已完成",
-    text: `店长已批准${fromEmployee.name}（${fromEmployee.id}）的代班申请：${DAYS[targetShift.day]}${period}（${minutesLabel(targetShift.start)}–${minutesLabel(targetShift.end)} ${targetShift.role}）由合规空闲同胞${replacement.name}（${replacement.id}）顶班。`,
+    text: `店长已批准${fromEmployee.name}（${fromEmployee.id}）的代班申请：${DAYS[targetShift.day]}${period}（${minutesLabel(targetShift.start)}–${minutesLabel(targetShift.end)} ${targetShift.role}）由符合排班条件的同胞${replacement.name}（${replacement.id}）顶班。`,
   });
   if (state.logs.length > 80) state.logs.length = 80;
 
@@ -533,7 +533,7 @@ export function applyEmergencyHandover(
   return { lockedMinutes };
 }
 
-export function createInitialState(now = Date.now()): Persisted {
+export function createInitialState(now = Date.now(), sampleHistory=false): Persisted {
   const initial = buildSchedule(EMPLOYEES, SHIFTS);
   const trained = EMPLOYEES.slice(0, 14).map(e => e.id);
   const courseProgress: Record<string, [boolean, boolean]> = {};
@@ -546,24 +546,28 @@ export function createInitialState(now = Date.now()): Persisted {
     employeeOverrides: {},
     trained,
     courseProgress,
-    robotCounts: {
+    robotCounts: sampleHistory ? {
       E01: { greet: 3, recommend: 2 },
-      E02: { pickup: 2 },
-    },
+      E02: { pickup: 4 },
+      E03: { wait: 3 },
+    } : {},
     customSpeechCounts: {},
     customerCalls: buildInitialCustomerCalls(now),
     swapRequests: [],
-    sessions: buildWarmDemoSessions(initial.assignments, now),
+    sessions: sampleHistory ? buildWarmDemoSessions(initial.assignments, now) : [],
     fontScale: 100,
     sidebarCollapsed: false,
     currentView: "overview",
-    handoverByEmployee: {
+    handoverByEmployee: sampleHistory ? {
       E06: { at: now - 38 * 60_000, reason: "员工呼叫店长现场吧台协同（工时已锁定零扣罚）" },
-    },
-    logs: buildWarmDemoLogs(now),
+    } : {},
+    logs: sampleHistory ? buildWarmDemoLogs(now) : [],
   };
 }
 
+export function sampleSession(s:WorkSession){
+  return s.id.startsWith('demo-s-') || /补录|模拟工时|演示工时/.test(s.note||'')
+}
 export function loadState(): Persisted {
   try {
     const value = JSON.parse(localStorage.getItem(STATE_STORAGE_KEY) || "null");
@@ -585,12 +589,13 @@ export function loadState(): Persisted {
             ? value.customerCalls
             : buildInitialCustomerCalls(now),
         swapRequests: Array.isArray(value.swapRequests) ? value.swapRequests : [],
-        sessions: value.sessions,
+        sessions: value.sessions.filter((s:WorkSession)=>!sampleSession(s)),
+        excludedSamples:[...(value.excludedSamples||[]),...value.sessions.filter(sampleSession)],
         fontScale: typeof value.fontScale === "number" ? Math.max(100, Math.min(150, value.fontScale)) : 100,
         sidebarCollapsed: Boolean(value.sidebarCollapsed),
         currentView: view,
-        handoverByEmployee: value.handoverByEmployee || {},
-        logs: Array.isArray(value.logs) ? value.logs : buildWarmDemoLogs(now),
+        handoverByEmployee: Object.fromEntries(Object.entries((value.handoverByEmployee || {}) as Persisted['handoverByEmployee']).filter(([k,v])=>!(k==='E06' && (v as {reason:string}).reason?.includes('员工呼叫店长现场吧台协同')))),
+        logs: Array.isArray(value.logs) ? value.logs.filter((l:ActivityLog)=>!l.id.startsWith('log-init-')) : [],
         lastSnapshotAt: value.lastSnapshotAt,
       };
     }

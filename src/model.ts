@@ -11,6 +11,13 @@ export const VALID_PORTALS: readonly PortalId[] = ["login", "manager", "barista"
 export type ViewId = "overview" | "schedule" | "staff" | "payroll" | "voice";
 export const VALID_VIEWS: readonly ViewId[] = ["overview", "schedule", "staff", "payroll", "voice"] as const;
 
+export type ThemeMode = "light" | "dark";
+export const THEME_STORAGE_KEY = "cafe-theme";
+
+export function normalizeThemeMode(raw: unknown): ThemeMode {
+  return raw === "dark" ? "dark" : "light";
+}
+
 export const DEFAULT_BARISTA_PASSCODE = "1234";
 export const DEFAULT_MANAGER_USER = "admin";
 export const DEFAULT_MANAGER_PASS = "tongxin123";
@@ -387,7 +394,7 @@ export function authenticateBarista(
   }
   const pin = rawPasscode.trim();
   if (pin !== DEFAULT_BARISTA_PASSCODE) {
-    return { ok: false, field: "pin", error: "4 位上岗口令不正确，请重新核对（默认口令为 1234）。" };
+    return { ok: false, field: "pin", error: "4 位上岗口令不正确，请重新核对。" };
   }
   return { ok: true, employee: matched };
 }
@@ -398,14 +405,14 @@ export function authenticateManager(
 ): { ok: true; account: string } | { ok: false; field: "user" | "pass"; error: string } {
   const user = rawUser.trim();
   if (!user) {
-    return { ok: false, field: "user", error: "请输入店长管理账号（默认账号：admin）。" };
+    return { ok: false, field: "user", error: "请输入店长管理账号。" };
   }
   const validAccounts = new Set([DEFAULT_MANAGER_USER, "manager", "tongxin"]);
   if (!validAccounts.has(user.toLowerCase())) {
-    return { ok: false, field: "user", error: "店长账号不存在，请使用授权管理账号（默认账号：admin）。" };
+    return { ok: false, field: "user", error: "店长账号不存在，请使用授权的管理账号。" };
   }
   if (rawPass !== DEFAULT_MANAGER_PASS) {
-    return { ok: false, field: "pass", error: "管理端登录密码未通过校验，请重试（默认密码：tongxin123）。" };
+    return { ok: false, field: "pass", error: "管理端登录密码不正确，请重试。" };
   }
   return { ok: true, account: user.toLowerCase() };
 }
@@ -651,7 +658,7 @@ export function buildScheduleCsv(
     "已排人数",
     "在岗同胞1",
     "在岗同胞2",
-    "合规校验",
+    "排班条件检查",
   ];
   const periodName = (s: Shift) => (s.start === 540 ? "上午班" : s.start === 720 ? "下午班" : "晚间班");
   const rows = shifts.map(s => {
@@ -682,4 +689,125 @@ export function buildScheduleCsv(
     ].map(csvCell).join(",");
   });
   return `\uFEFF${[header.join(","), ...rows].join("\r\n")}\r\n`;
+}
+
+export interface DailyHoursPoint {
+  dayIndex: number;
+  dayLabel: string;
+  regularMinutes: number;
+  protectedMinutes: number;
+  totalMinutes: number;
+  scheduledMinutes: number;
+}
+
+export function inferSessionDayIndex(session: WorkSession): number {
+  if (session.note) {
+    for (let i = 0; i < DAYS.length; i++) {
+      if (session.note.includes(DAYS[i])) return i;
+    }
+  }
+  const m = session.assignmentId?.match(/^D([0-6])-/);
+  if (m) return Number(m[1]);
+  const d = new Date(session.startedAt).getDay();
+  return d === 0 ? 6 : d - 1;
+}
+
+export function computeWeeklyHoursSeries(
+  assignments: readonly Assignment[],
+  sessions: readonly WorkSession[],
+  handoverByEmployee: Record<string, { at: number; reason: string }> = {},
+  now = Date.now(),
+): DailyHoursPoint[] {
+  const points: DailyHoursPoint[] = DAYS.map((dayLabel, dayIndex) => ({
+    dayIndex,
+    dayLabel,
+    regularMinutes: 0,
+    protectedMinutes: 0,
+    totalMinutes: 0,
+    scheduledMinutes: 0,
+  }));
+
+  const shiftMap = new Map(SHIFTS.map(s => [s.id, s]));
+  for (const a of assignments) {
+    const s = shiftMap.get(a.shiftId);
+    if (s && points[s.day]) {
+      points[s.day].scheduledMinutes += Math.max(0, s.end - s.start);
+    }
+  }
+
+  const byEmployee = new Map<string, WorkSession[]>();
+  for (const s of sessions) {
+    const list = byEmployee.get(s.employeeId);
+    if (list) list.push(s);
+    else byEmployee.set(s.employeeId, [s]);
+  }
+
+  for (const [empId, empSessions] of byEmployee.entries()) {
+    let empExplicitProt = 0;
+    const perSession: { day: number; reg: number; prot: number }[] = [];
+    for (const s of empSessions) {
+      const mins = workMinutes(s, now);
+      const day = inferSessionDayIndex(s);
+      if (typeof s.protectedMinutes === "number" && s.protectedMinutes > 0) {
+        const p = Math.min(mins, Math.max(0, Math.floor(s.protectedMinutes)));
+        empExplicitProt += p;
+        perSession.push({ day, reg: mins - p, prot: p });
+      } else if (s.isHandoverProtected) {
+        empExplicitProt += mins;
+        perSession.push({ day, reg: 0, prot: mins });
+      } else {
+        perSession.push({ day, reg: mins, prot: 0 });
+      }
+    }
+    if (empExplicitProt === 0 && handoverByEmployee[empId] && perSession.length > 0) {
+      const last = perSession[perSession.length - 1];
+      last.prot = last.reg;
+      last.reg = 0;
+    }
+    for (const item of perSession) {
+      const pt = points[item.day] ?? points[0];
+      pt.regularMinutes += item.reg;
+      pt.protectedMinutes += item.prot;
+      pt.totalMinutes += item.reg + item.prot;
+    }
+  }
+
+  return points;
+}
+
+export interface StationCoopPoint {
+  stationId: "s1" | "s2" | "s3";
+  title: string;
+  roleLabel: Role;
+  tone: "green" | "blue" | "amber";
+  count: number;
+  sharePercent: number;
+}
+
+export function computeStationCoopSeries(
+  robotCounts: Record<string, Partial<Record<RobotActionId, number>>> = {},
+  customSpeechCounts: Record<string, number> = {},
+): { stations: StationCoopPoint[]; totalCount: number } {
+  let s1 = 0;
+  let s2 = 0;
+  let s3 = 0;
+  for (const bucket of Object.values(robotCounts)) {
+    if (!bucket) continue;
+    s1 += (bucket.greet || 0) + (bucket.recommend || 0);
+    s2 += bucket.pickup || 0;
+    s3 += bucket.wait || 0;
+  }
+  for (const cnt of Object.values(customSpeechCounts)) {
+    s3 += cnt || 0;
+  }
+  const totalCount = s1 + s2 + s3;
+  const pct = (n: number) => (totalCount > 0 ? Math.round((n / totalCount) * 100) : 0);
+  return {
+    totalCount,
+    stations: [
+      { stationId: "s1", title: "1 号点单迎客位", roleLabel: "点单引导", tone: "green", count: s1, sharePercent: pct(s1) },
+      { stationId: "s2", title: "2 号出品播报位", roleLabel: "出品协助", tone: "blue", count: s2, sharePercent: pct(s2) },
+      { stationId: "s3", title: "3 号客席陪伴位", roleLabel: "顾客陪伴", tone: "amber", count: s3, sharePercent: pct(s3) },
+    ],
+  };
 }

@@ -6,6 +6,7 @@ import {
   DEFAULT_MANAGER_USER,
   EMPLOYEES,
   SHIFTS,
+  THEME_STORAGE_KEY,
   ariaSortValue,
   authenticateBarista,
   authenticateManager,
@@ -14,9 +15,12 @@ import {
   canWork,
   compareEmployeeId,
   compareZhText,
+  computeStationCoopSeries,
+  computeWeeklyHoursSeries,
   createCustomEmployee,
   cycleTableSort,
   employeeTotalMinutes,
+  normalizeThemeMode,
   paginate,
   resolveEmployeeLookup,
   settlementCents,
@@ -369,7 +373,7 @@ test("barista swap request and manager 1-click compliant replacement enforce ski
 
 test("payroll transparent hours split proves zero-penalty emergency handover in UI model and CSV", () => {
   const now = 1_800_000_000_000;
-  const st = createInitialState(now);
+  const st = createInitialState(now,true);
 
   // E06 明朗 has 150 total minutes in initial state: 90 regular + 60 handover-protected
   const splitE06 = splitEmployeeMinutes("E06", st.sessions, st.handoverByEmployee, now);
@@ -449,7 +453,7 @@ test("extended natural-language voice commands parse swap request, staff assignm
 
 test("3-state column header sorting cycles asc ↑ -> desc ↓ -> default ↕ stably across full dataset before pagination", () => {
   const now = 1_800_000_000_000;
-  const st = createInitialState(now);
+  const st = createInitialState(now,true);
 
   let sortState: TableSortState<PayrollSortKey> = { key: null, dir: "none" };
   assert.equal(ariaSortValue(sortState, "total"), "none");
@@ -524,4 +528,37 @@ test("3-state column header sorting cycles asc ↑ -> desc ↓ -> default ↕ st
     nonePage1.items.map(r => r.emp.id),
     ["E01", "E02", "E03", "E04", "E05", "E06", "E07", "E08"],
   );
+});
+
+test("R9 theme mode normalization and overview dual-SVG chart series accurately aggregate 7-day hours and 3-station robot collaboration", () => {
+  assert.equal(THEME_STORAGE_KEY, "cafe-theme");
+  assert.equal(normalizeThemeMode("dark"), "dark");
+  assert.equal(normalizeThemeMode("light"), "light");
+  assert.equal(normalizeThemeMode(null), "light");
+  assert.equal(normalizeThemeMode("invalid"), "light");
+
+  const now = 1_800_000_000_000;
+  const st = createInitialState(now,true);
+  const weekly = computeWeeklyHoursSeries(st.assignments, st.sessions, st.handoverByEmployee, now);
+  assert.equal(weekly.length, 7);
+  assert.ok(weekly.every(d => d.totalMinutes > 0), "all 7 days have active charted minutes");
+
+  const sumReg = weekly.reduce((s, d) => s + d.regularMinutes, 0);
+  const sumProt = weekly.reduce((s, d) => s + d.protectedMinutes, 0);
+  assert.equal(sumReg, 1470);
+  assert.equal(sumProt, 60);
+  assert.equal(sumReg + sumProt, 1530);
+
+  const coop = computeStationCoopSeries(st.robotCounts, st.customSpeechCounts);
+  assert.equal(coop.stations.length, 3);
+  assert.equal(coop.totalCount, 12);
+  assert.deepEqual(
+    coop.stations.map(s => s.count),
+    [5, 4, 3],
+  );
+
+  applyRobotCustomSpeech(st, EMPLOYEES[0], "您好，请慢用", now + 1000);
+  const coopAfter = computeStationCoopSeries(st.robotCounts, st.customSpeechCounts);
+  assert.equal(coopAfter.totalCount, 13);
+  assert.equal(coopAfter.stations[2].count, 4);
 });

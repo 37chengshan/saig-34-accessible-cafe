@@ -1,27 +1,36 @@
 /*
   UI by Made Good Designs — https://madegooddesigns.com/inspiration/ui/login-web-minimal-c0b8b8ab4e6e?utm_source=mcp&utm_medium=referral&utm_campaign=get_ui_screen_code
   Free to use and adapt in any project, including commercial ones; no credit needed in your product.
-  Restrained Multi-Semantic Palette for Tongxin Accessible Cafe:
-    - Surface: #FFFFFF pure white + 1px solid #E5E7EB + subtle 0 1px 2px rgba(15, 23, 42, 0.04)
-    - Charcoal Ink: #18181B / Slate Muted: #475569
-    - Brand Forest Green (<5% area): #0C6B35 (active duty dot, primary light-stamp action)
-    - Academy Cobalt Blue: #1D4ED8 / #2563EB on #EFF6FF (schedule, robot sync, customer calls)
-    - Warm Amber: #92400E / #B45309 on #FFFBEB (pending training, swap requests, Alt+H takeover guarantee)
+  MGD Tallyfold Light & Deep Obsidian Dark Dual-Semantic Palette for Tongxin Accessible Cafe:
+    - Light: Canvas #F8FAFC / Card #FFFFFF / Line #E5E7EB / Ink #18181B / Muted #475569
+    - Dark (Tallyfold Obsidian): Canvas #0B1017 / Card #171E27 / Line #2C343E / Ink #EFF2F7 / Muted #A9B2BE
+      Forest Green #34D399 / Cobalt Blue #60A5FA / Warm Amber #FBBF24 (zero filter: invert(), WCAG AA >= 4.5:1)
 */
-:root {
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  color: #18181b;
-  background: #ffffff;
   font-synthesis: none;
+
+  --canvas: #f8fafc;
+  --paper: #ffffff;
+  --card: #ffffff;
+  --ctrl-bg: #ffffff;
+  --surface-subtle: #f8fafc;
+  --surface-hover: #eef2f6;
+  --surface-active: #f1f5f9;
+
   --ink: #18181b;
   --ink-strong: #18181b;
   --muted: #475569;
   --line: #e5e7eb;
   --line-soft: #f1f5f9;
-  --paper: #ffffff;
-  --surface-subtle: #f8fafc;
+  --line-strong: #cbd5e1;
+  --chart-grid: #e2e8f0;
+  --selection-bg: #dbeafe;
 
   --green: #0c6b35;
+  --green-bar: #0c6b35;
   --green-line: #86cfa3;
   --green-soft: #ecfdf3;
   --green-soft-hover: #dcfce7;
@@ -33,13 +42,61 @@
   --blue-soft-hover: #dbeafe;
 
   --amber-ink: #92400e;
+  --amber-bar: #d97706;
   --amber-line: #f59e0b;
   --amber-soft: #fffbeb;
   --amber-soft-hover: #fef3c7;
 
+  --danger-ink: #991b1b;
   --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --elevated-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  --focus-ring: rgba(37, 99, 235, 0.15);
   --sb-ease: cubic-bezier(0.32, 0.72, 0, 1);
   --fs-scale: 1;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #0b1017;
+  --paper: #0b1017;
+  --card: #171e27;
+  --ctrl-bg: #121820;
+  --surface-subtle: #111720;
+  --surface-hover: #1f2834;
+  --surface-active: #222c38;
+
+  --ink: #eff2f7;
+  --ink-strong: #eff2f7;
+  --muted: #a9b2be;
+  --line: #2c343e;
+  --line-soft: #222a33;
+  --line-strong: #3d4856;
+  --chart-grid: #252e38;
+  --selection-bg: #1e3a5f;
+
+  --green: #34d399;
+  --green-bar: #34d399;
+  --green-line: #1f5c48;
+  --green-soft: #0f2922;
+  --green-soft-hover: #14362c;
+
+  --blue: #60a5fa;
+  --blue-accent: #60a5fa;
+  --blue-line: #264a78;
+  --blue-soft: #122238;
+  --blue-soft-hover: #172d4a;
+
+  --amber-ink: #fbbf24;
+  --amber-bar: #fbbf24;
+  --amber-line: #785217;
+  --amber-soft: #291f11;
+  --amber-soft-hover: #362916;
+
+  --danger-ink: #fca5a5;
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.38);
+  --elevated-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+  --focus-ring: rgba(96, 165, 250, 0.24);
 }
 
 * {
@@ -64,12 +121,18 @@ textarea {
   font: inherit;
 }
 
+input::placeholder {
+  color: var(--muted);
+  opacity: 0.78;
+}
+
 button {
   cursor: pointer;
   transition:
     transform 110ms cubic-bezier(0.2, 0, 0, 1),
     background-color 150ms ease,
     border-color 150ms ease,
+    color 150ms ease,
     box-shadow 150ms ease;
 }
 
@@ -90,11 +153,11 @@ summary:focus-visible,
 [tabindex]:focus-visible {
   outline: 2px solid var(--blue-accent);
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 4px var(--focus-ring);
 }
 
 ::selection {
-  background: #dbeafe;
+  background: var(--selection-bg);
 }
 
 .sr-only {
@@ -110,7 +173,7 @@ summary:focus-visible,
   position: fixed;
   left: 16px;
   top: -64px;
-  background: #ffffff;
+  background: var(--card);
   border: 1px solid var(--green);
   border-radius: 8px;
   padding: 6px 12px;
@@ -125,6 +188,20 @@ summary:focus-visible,
   top: 10px;
 }
 
+.theme-toggle-btn {
+  width: 30px;
+  min-width: 30px;
+  padding: 0 !important;
+  color: var(--ink);
+}
+
+.theme-toggle-btn svg {
+  width: 15px;
+  height: 15px;
+  display: block;
+  flex: none;
+}
+
 /* =========================================================
    0A. 双栏极简登录页 (?portal=login)
    ========================================================= */
@@ -132,7 +209,7 @@ summary:focus-visible,
   min-height: 100dvh;
   display: grid;
   grid-template-columns: 1.04fr 1fr;
-  background: #ffffff;
+  background: var(--paper);
 }
 
 .login-photo-pane {
@@ -192,13 +269,6 @@ summary:focus-visible,
   color: #ffffff;
 }
 
-.login-mission-sub {
-  margin: 8px 0 0;
-  max-width: 460px;
-  font-size: 12.5px;
-  color: #e2e8f0;
-}
-
 .login-stat-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -229,7 +299,7 @@ summary:focus-visible,
   flex-direction: column;
   justify-content: space-between;
   padding: 20px 24px;
-  background: #ffffff;
+  background: var(--canvas);
   min-width: 0;
 }
 
@@ -238,6 +308,12 @@ summary:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.login-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .login-brand {
@@ -272,7 +348,7 @@ main#main.login-main {
   padding: 24px;
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
   display: flex;
   flex-direction: column;
@@ -305,11 +381,11 @@ main#main.login-main {
 }
 
 .login-role-tab.is-active {
-  background: #ffffff;
+  background: var(--card);
   color: var(--ink-strong);
   font-weight: 650;
   border-bottom-color: var(--green);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--card-shadow);
 }
 
 .login-card-header h1 {
@@ -318,12 +394,6 @@ main#main.login-main {
   font-weight: 650;
   color: var(--ink-strong);
   line-height: 1.3;
-}
-
-.login-card-header p {
-  margin: 4px 0 0;
-  font-size: calc(12px * var(--fs-scale));
-  color: var(--muted);
 }
 
 .login-form-stack {
@@ -429,13 +499,12 @@ main#main.login-main {
 
 /* =========================================================
    0B. 残疾人同胞大卡远程上岗专页 (?portal=barista)
-   纯白克制卡面 1px #E5E7EB + 多语义分色 + 零空白实时顾客呼叫工作台
    ========================================================= */
 .barista-shell {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: #f8fafc;
+  background: var(--canvas);
 }
 
 .barista-shell button:focus-visible,
@@ -445,7 +514,7 @@ main#main.login-main {
 .barista-shell [tabindex]:focus-visible {
   outline: 3px solid var(--blue-accent);
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.18);
+  box-shadow: 0 0 0 5px var(--focus-ring);
 }
 
 .barista-topbar {
@@ -454,7 +523,7 @@ main#main.login-main {
   max-height: 52px;
   padding: 0 20px;
   border-bottom: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--card);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -548,11 +617,10 @@ main#main.barista-main {
   align-items: stretch;
 }
 
-/* 卡面回归干净克制：纯白 #FFFFFF + 1px solid #E5E7EB + 轻阴影，去掉 3px 彩色粗顶边 */
 .bcard {
   border: 1px solid var(--line);
   border-radius: 14px;
-  background: #ffffff;
+  background: var(--card);
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -563,7 +631,7 @@ main#main.barista-main {
 
 .bcard-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
@@ -574,12 +642,6 @@ main#main.barista-main {
   font-weight: 700;
   color: var(--ink-strong);
   line-height: 1.3;
-}
-
-.bcard-sub {
-  margin: 4px 0 0;
-  font-size: calc(12.5px * var(--fs-scale));
-  color: var(--muted);
 }
 
 .bcard-shifts-stack {
@@ -703,7 +765,6 @@ main#main.barista-main {
   color: var(--muted);
 }
 
-/* 计时区内部轻巧可关闭的断网快照续计状态行 */
 .inline-recovery-row {
   display: flex;
   align-items: center;
@@ -737,7 +798,7 @@ main#main.barista-main {
   padding: 0 8px;
   border: 1px solid var(--blue-line);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--blue);
   font-size: 11.5px;
   font-weight: 600;
@@ -766,7 +827,6 @@ main#main.barista-main {
   gap: 10px;
 }
 
-/* 核心大卡操作按钮高 54px（1px 细描边语义轻印章） */
 .bcard-large-btn,
 .robot-large-tile,
 .bcard-course-btn {
@@ -776,7 +836,7 @@ main#main.barista-main {
   padding: 0 14px;
   border-radius: 12px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--ink-strong);
   font-size: calc(13.5px * var(--fs-scale));
   font-weight: 650;
@@ -815,7 +875,6 @@ main#main.barista-main {
   width: 100%;
 }
 
-/* 大卡 2：实时顾客呼叫队列 + 声波反馈 + 自定义文字代说 */
 .call-queue-panel {
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -896,7 +955,7 @@ main#main.barista-main {
   padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--card);
   font-size: 12.5px;
   cursor: pointer;
 }
@@ -951,7 +1010,7 @@ main#main.barista-main {
 }
 
 .robot-large-tile.tone-amber {
-  border-color: #fcd34d;
+  border-color: var(--amber-line);
   background: var(--amber-soft);
 }
 
@@ -976,7 +1035,7 @@ main#main.barista-main {
   padding: 2px 8px;
   border-radius: 99px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
@@ -1022,26 +1081,22 @@ main#main.barista-main {
   padding: 0 18px;
 }
 
-/* 仅在紧急接管卡内部保留温润琥珀浅底警示块 */
-.bcard-reassure-copy {
+/* 紧急接管大卡：1 行简短提示 + 醒目一键接管按钮 */
+.bcard-reassure-line {
   margin: 0;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--amber-line);
-  background: var(--amber-soft);
-  color: var(--amber-ink);
-  font-size: calc(13.5px * var(--fs-scale));
-  font-weight: 600;
-  line-height: 1.5;
-}
-
-.bcard-handover-status {
   padding: 10px 14px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--surface-subtle);
-  font-size: calc(12.5px * var(--fs-scale));
   color: var(--ink);
+  font-size: calc(13px * var(--fs-scale));
+  line-height: 1.45;
+}
+
+.bcard-reassure-line.is-active {
+  border-color: var(--amber-line);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
 }
 
 .bcard-course-list {
@@ -1123,8 +1178,8 @@ main#main.barista-main {
 @media (hover: hover) and (pointer: fine) {
   .bcard-large-btn:hover:not(:disabled),
   .bcard-course-btn:hover:not(:disabled) {
-    border-color: #cbd5e1;
-    background: var(--surface-subtle);
+    border-color: var(--line-strong);
+    background: var(--surface-hover);
   }
   .bcard-large-btn.is-tint:hover:not(:disabled),
   .robot-large-tile.tone-green:hover:not(:disabled) {
@@ -1139,11 +1194,11 @@ main#main.barista-main {
   .bcard-large-btn.is-amber-btn:hover:not(:disabled),
   .robot-large-tile.tone-amber:hover:not(:disabled) {
     background: var(--amber-soft-hover);
-    border-color: #d97706;
+    border-color: var(--amber-bar);
   }
   .robot-large-tile.tone-neutral:hover:not(:disabled) {
-    background: #f1f5f9;
-    border-color: #cbd5e1;
+    background: var(--surface-hover);
+    border-color: var(--line-strong);
   }
 }
 
@@ -1152,7 +1207,7 @@ main#main.barista-main {
    ========================================================= */
 .app-layout {
   min-height: 100dvh;
-  background: #ffffff;
+  background: var(--canvas);
 }
 
 .sidebar {
@@ -1161,7 +1216,7 @@ main#main.barista-main {
   top: 0;
   bottom: 0;
   width: 224px;
-  background: #ffffff;
+  background: var(--card);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
@@ -1248,7 +1303,7 @@ main#main.barista-main {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #334155;
+  color: var(--muted);
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -1275,6 +1330,7 @@ main#main.barista-main {
   height: 36px;
   display: grid;
   place-items: center;
+  color: var(--ink);
 }
 
 .sb-ico svg {
@@ -1310,8 +1366,8 @@ main#main.barista-main {
 }
 
 .sb-link.is-active {
-  background: #f1f5f9;
-  color: #18181b;
+  background: var(--surface-active);
+  color: var(--ink-strong);
   font-weight: 650;
 }
 
@@ -1340,19 +1396,20 @@ main#main.barista-main {
   .sb-brand:hover,
   .sb-link:hover:not(.is-active),
   .sb-toggle:hover {
-    background: #f8fafc;
+    background: var(--surface-hover);
+    color: var(--ink-strong);
   }
 }
 
 /* =========================================================
-   2. 主工作区与单行精简顶栏（零重复切端/退出按钮）
+   2. 主工作区与单行精简顶栏
    ========================================================= */
 .workspace-shell {
   margin-left: 224px;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  background: #f8fafc;
+  background: var(--canvas);
   transition: margin-left 280ms var(--sb-ease);
 }
 
@@ -1365,7 +1422,7 @@ main#main.barista-main {
   min-height: 48px;
   max-height: 52px;
   padding: 0 20px;
-  background: #ffffff;
+  background: var(--card);
   border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -1468,7 +1525,7 @@ main#main.barista-main {
 .btn-ghost,
 .btn-quiet {
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--ink);
   font-weight: 500;
 }
@@ -1513,11 +1570,12 @@ main#main.barista-main {
   }
   .btn-ghost:hover:not(:disabled),
   .btn-quiet:hover:not(:disabled) {
-    background: var(--surface-subtle);
-    border-color: #cbd5e1;
+    background: var(--surface-hover);
+    border-color: var(--line-strong);
   }
   .btn-amber:hover:not(:disabled) {
     background: var(--amber-soft-hover);
+    border-color: var(--amber-bar);
   }
   .btn-link:hover:not(:disabled) {
     background: var(--blue-soft);
@@ -1530,7 +1588,7 @@ main#main.barista-main {
   height: 30px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--ctrl-bg);
   overflow: hidden;
 }
 
@@ -1557,7 +1615,7 @@ main#main.barista-main {
 }
 
 /* =========================================================
-   3. 内容主容器与右下角轻印章 Toast（绝不遮挡顶栏与卡片）
+   3. 内容主容器与右下角轻印章 Toast
    ========================================================= */
 main#main {
   flex: 1;
@@ -1578,12 +1636,12 @@ main#main {
 }
 
 .stamp-toast {
-  background: #ffffff;
+  background: var(--card);
   border: 1px solid var(--line);
   border-left: 3px solid var(--green);
   border-radius: 10px;
   padding: 10px 14px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--elevated-shadow);
   animation: toastSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -1592,7 +1650,7 @@ main#main {
 }
 
 .stamp-toast.is-amber {
-  border-left-color: var(--amber-line);
+  border-left-color: var(--amber-bar);
 }
 
 .stamp-tag {
@@ -1638,18 +1696,18 @@ main#main {
 }
 
 /* =========================================================
-   4. View 1: overview（吧台机器人实时值守状态条 + 待处理代班卡 + KPI）
+   4. View 1: overview（工位值守条 + KPI + 双 SVG 可视化图表 + 班次/日志）
    ========================================================= */
 .station-strip {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
-  padding: 14px 16px;
+  padding: 12px 16px;
   margin-bottom: 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .station-strip-head {
@@ -1669,14 +1727,9 @@ main#main {
 
 .station-strip-title h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
   color: var(--ink-strong);
-}
-
-.station-strip-meta {
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .station-strip-actions {
@@ -1733,7 +1786,7 @@ main#main {
 }
 
 .station-dot.is-amber {
-  background: var(--amber-line);
+  background: var(--amber-bar);
 }
 
 .station-card-mid {
@@ -1751,7 +1804,7 @@ main#main {
   padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--ink-strong);
   font-size: 12px;
   display: inline-flex;
@@ -1771,11 +1824,10 @@ main#main {
   font-variant-numeric: tabular-nums;
 }
 
-/* 待处理代班申请提醒卡 */
 .swap-alert-card {
   border: 1px solid var(--amber-line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
   padding: 12px 16px;
   margin-bottom: 14px;
@@ -1801,12 +1853,6 @@ main#main {
   color: var(--ink-strong);
 }
 
-.swap-alert-title span {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 400;
-}
-
 .swap-alert-list {
   display: flex;
   flex-direction: column;
@@ -1819,7 +1865,7 @@ main#main {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 12px;
-  border: 1px solid #fde68a;
+  border: 1px solid var(--amber-line);
   border-radius: 8px;
   background: var(--amber-soft);
   flex-wrap: wrap;
@@ -1851,9 +1897,9 @@ main#main {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   overflow: hidden;
 }
 
@@ -1864,7 +1910,7 @@ main#main {
   flex-direction: column;
   gap: 4px;
   text-align: left;
-  background: #ffffff;
+  background: var(--card);
 }
 
 .kpi-cell:last-child {
@@ -1884,7 +1930,6 @@ main#main {
   font-weight: 500;
 }
 
-/* 次级导航入口统一中性白底灰框，不再满屏染绿 */
 .kpi-jump {
   height: 24px;
   min-height: 24px;
@@ -1892,7 +1937,7 @@ main#main {
   padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--muted);
   font-size: 11px;
   font-weight: 500;
@@ -1922,8 +1967,169 @@ main#main {
 }
 
 .kpi-foot {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* MGD Tallyfold 双图可视化卡片行（KPI 下方主角） */
+.overview-charts-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 16px;
+  margin-bottom: 14px;
+  align-items: stretch;
+}
+
+.chart-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.chart-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chart-card-head h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink-strong);
+}
+
+.chart-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11.5px;
   color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+  flex: none;
+}
+
+.legend-dot.is-green {
+  background: var(--green-bar);
+}
+
+.legend-dot.is-amber {
+  background: var(--amber-bar);
+}
+
+.legend-dot.is-blue {
+  background: var(--blue-accent);
+}
+
+.chart-kpi-inline {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+
+.chart-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chart-stat-val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.chart-big-num {
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-big-num.is-green-num {
+  color: var(--green);
+}
+
+.chart-big-num.is-amber-num {
+  color: var(--amber-ink);
+}
+
+.chart-big-num.is-blue-num {
+  color: var(--blue);
+}
+
+.chart-stat-label {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.chart-svg-wrap {
+  width: 100%;
+  overflow: hidden;
+}
+
+.tally-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tally-svg .svg-axis-txt {
+  font-size: 10px;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tally-svg .svg-day-txt {
+  font-size: 11px;
+  fill: var(--muted);
+}
+
+.tally-svg .svg-day-txt.is-active {
+  fill: var(--ink-strong);
+  font-weight: 650;
+}
+
+.tally-svg .svg-val-txt {
+  font-size: 10px;
+  fill: var(--ink-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tally-svg .svg-row-title {
+  font-size: 12px;
+  fill: var(--ink-strong);
+  font-weight: 600;
+}
+
+.tally-svg .svg-row-meta {
+  font-size: 11px;
+  fill: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .overview-grid {
@@ -1936,7 +2142,7 @@ main#main {
 .panel-box {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
   padding: 14px 16px;
 }
@@ -1946,21 +2152,15 @@ main#main {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 
 .panel-title-group h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 650;
   color: var(--ink-strong);
-}
-
-.panel-title-group p {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--muted);
 }
 
 .day-pill-bar {
@@ -1977,7 +2177,7 @@ main#main {
   padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
@@ -2035,7 +2235,7 @@ main#main {
   padding: 0 10px;
   border-radius: 7px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--ink);
   font-size: 12px;
   display: inline-flex;
@@ -2049,7 +2249,7 @@ main#main {
 }
 
 .staff-tag-btn.is-untrained {
-  border-color: #fcd34d;
+  border-color: var(--amber-line);
   background: var(--amber-soft);
 }
 
@@ -2087,7 +2287,7 @@ main#main {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--surface-subtle);
 }
 
 .log-item-top {
@@ -2118,7 +2318,7 @@ main#main {
 }
 
 .badge-soft.is-amber {
-  border-color: #fcd34d;
+  border-color: var(--amber-line);
   background: var(--amber-soft);
   color: var(--amber-ink);
 }
@@ -2143,7 +2343,7 @@ main#main {
 }
 
 /* =========================================================
-   5. View 2: schedule（一周排班表 + 合规候选人替换面板）
+   5. View 2: schedule（一周排班表 + 可排班候选人替换面板）
    ========================================================= */
 .toolbar-single {
   display: flex;
@@ -2153,7 +2353,7 @@ main#main {
   padding: 10px 14px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
   margin-bottom: 12px;
   flex-wrap: wrap;
@@ -2187,7 +2387,7 @@ main#main {
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
 }
 
@@ -2262,7 +2462,7 @@ main#main {
 }
 
 .roster .is-today {
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .shift-block {
@@ -2276,7 +2476,7 @@ main#main {
   text-align: left;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--ink);
 }
 
@@ -2312,7 +2512,7 @@ main#main {
 }
 
 .shift-block.needs-training {
-  border-color: #fcd34d;
+  border-color: var(--amber-line);
   background: var(--amber-soft);
 }
 
@@ -2339,15 +2539,15 @@ main#main {
 @keyframes swapPulse {
   0% {
     transform: scale(0.97);
-    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.32);
+    box-shadow: 0 0 0 0 var(--focus-ring);
   }
   45% {
     transform: scale(1.015);
-    box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.14);
+    box-shadow: 0 0 0 5px var(--focus-ring);
   }
   100% {
     transform: scale(1);
-    box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.2);
+    box-shadow: 0 0 0 1px var(--focus-ring);
   }
 }
 
@@ -2359,9 +2559,9 @@ main#main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border: 1px dashed #cbd5e1;
+  border: 1px dashed var(--line-strong);
   border-radius: 7px;
-  background: #ffffff;
+  background: var(--surface-subtle);
   color: var(--muted);
   padding: 0 8px;
   font-size: 11.5px;
@@ -2370,7 +2570,7 @@ main#main {
 .shift-drawer {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
   padding: 14px 16px;
   position: sticky;
@@ -2389,6 +2589,7 @@ main#main {
   margin: 0;
   font-size: 14px;
   font-weight: 650;
+  color: var(--ink-strong);
 }
 
 .drawer-head p {
@@ -2449,7 +2650,7 @@ main#main {
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #ffffff;
+  background: var(--surface-subtle);
   font-size: 12px;
 }
 
@@ -2480,7 +2681,7 @@ main#main {
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--ink);
   font-size: 12.5px;
 }
@@ -2499,7 +2700,7 @@ main#main {
 .add-staff-card {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
   padding: 14px 16px;
   margin-bottom: 14px;
@@ -2557,14 +2758,14 @@ main#main {
 .form-err {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #991b1b;
+  color: var(--danger-ink);
 }
 
 .data-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
 }
 
@@ -2624,7 +2825,7 @@ main#main {
 .th-sort-btn .sort-arrow {
   font-size: 11.5px;
   line-height: 1;
-  color: #475569;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -2641,7 +2842,7 @@ main#main {
 
 @media (hover: hover) and (pointer: fine) {
   .th-sort-btn:hover:not(.is-sorted) {
-    background: #eef2f6;
+    background: var(--surface-hover);
     color: var(--ink-strong);
   }
 }
@@ -2665,7 +2866,7 @@ main#main {
 }
 
 .data-table tbody tr.is-active-row {
-  background: #f8fafc;
+  background: var(--surface-subtle);
 }
 
 .data-table .num-col {
@@ -2702,7 +2903,7 @@ main#main {
   gap: 10px;
   padding: 10px 12px;
   border-top: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--card);
   flex-wrap: wrap;
 }
 
@@ -2727,7 +2928,7 @@ main#main {
   padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
-  background: #ffffff;
+  background: var(--ctrl-bg);
   color: var(--ink);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -2743,7 +2944,7 @@ main#main {
 .console-card {
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #ffffff;
+  background: var(--card);
   box-shadow: var(--card-shadow);
   padding: 14px 16px;
   display: flex;
@@ -2763,6 +2964,7 @@ main#main {
   border-radius: 50%;
   background: var(--blue-soft);
   border: 1px solid var(--blue-line);
+  color: var(--ink-strong);
   display: grid;
   place-items: center;
   flex: none;
@@ -2901,7 +3103,7 @@ main#main {
 }
 
 /* =========================================================
-   8. 移动端响应式（< 960px / < 768px · 390×844 零截断零横向溢出）
+   8. 移动端响应式（< 960px · 390×844 零截断零横向溢出）
    ========================================================= */
 @media (max-width: 959px) {
   .hide-sm {
@@ -2915,15 +3117,18 @@ main#main {
     max-width: none;
   }
 
-  /* Login mobile stack */
   .login-split-shell {
     grid-template-columns: 1fr;
   }
 
   .login-photo-pane {
-    min-height: 200px;
+    min-height: 184px;
     padding: 16px;
-    gap: 14px;
+    gap: 12px;
+  }
+
+  .login-mission-quote {
+    font-size: 15px;
   }
 
   .login-stat-grid {
@@ -2940,8 +3145,16 @@ main#main {
     padding: 16px;
   }
 
+  .login-head-tools {
+    gap: 6px;
+  }
+
   .login-card {
     padding: 18px;
+  }
+
+  .login-card-header h1 {
+    font-size: 16px;
   }
 
   .login-role-tab {
@@ -2958,7 +3171,6 @@ main#main {
     font-size: 15px;
   }
 
-  /* Barista Large-Card mobile: 左侧完整展示 你好，安然（零截断！），右侧仅 朗读 + 字号 + 单颗切换/退出菜单图标 */
   .barista-topbar {
     padding: 0 12px;
     gap: 8px;
@@ -2981,7 +3193,8 @@ main#main {
 
   .barista-menu-trigger {
     display: inline-flex !important;
-    width: 44px;
+    width: 38px;
+    min-width: 38px;
     padding: 0 !important;
   }
 
@@ -3001,8 +3214,8 @@ main#main {
     padding: 8px;
     border: 1px solid var(--line);
     border-radius: 10px;
-    background: #ffffff;
-    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+    background: var(--card);
+    box-shadow: var(--elevated-shadow);
     z-index: 40;
   }
 
@@ -3024,7 +3237,7 @@ main#main {
   }
 
   .bcard-head h2 {
-    font-size: 18px;
+    font-size: 17px;
   }
 
   .bcard-giant-num {
@@ -3078,7 +3291,7 @@ main#main {
     height: 52px;
     min-height: 52px;
     max-height: 52px;
-    padding: 0 12px;
+    padding: 0 10px;
     gap: 6px;
   }
 
@@ -3087,17 +3300,15 @@ main#main {
   }
 
   .topbar-title {
-    font-size: 15px;
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .a11y-controls {
-    gap: 6px;
+    gap: 4px;
   }
 
-  .a11y-controls .btn-quiet,
-  .a11y-controls .btn-amber,
-  .a11y-controls .btn-tint,
-  .barista-top-actions .btn-quiet,
   .btn-tint,
   .btn-blue,
   .btn-ghost,
@@ -3118,6 +3329,27 @@ main#main {
     font-size: 12.5px;
   }
 
+  .a11y-controls .btn-quiet,
+  .a11y-controls .btn-amber,
+  .a11y-controls .btn-ghost,
+  .barista-top-actions .btn-quiet,
+  .login-head-tools .btn-quiet {
+    height: 38px;
+    min-height: 38px;
+    max-height: 40px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .theme-toggle-btn {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
+    max-height: 40px;
+    padding: 0 !important;
+  }
+
   .th-sort-btn {
     height: 36px;
     min-height: 36px;
@@ -3127,7 +3359,7 @@ main#main {
   }
 
   .font-control {
-    height: 46px;
+    height: 38px;
   }
 
   .font-control output {
@@ -3135,11 +3367,11 @@ main#main {
   }
 
   .font-control button {
-    height: 44px;
-    min-height: 44px;
-    max-height: 44px;
-    min-width: 34px;
-    padding: 0 6px;
+    height: 36px;
+    min-height: 36px;
+    max-height: 36px;
+    min-width: 28px;
+    padding: 0 4px;
   }
 
   .input-ctrl,
@@ -3169,6 +3401,7 @@ main#main {
     border-bottom: 1px solid var(--line);
   }
 
+  .overview-charts-grid,
   .overview-grid,
   .schedule-workspace,
   .schedule-workspace.has-drawer,
@@ -3207,7 +3440,7 @@ main#main {
     padding: 0 2px;
     border-radius: 7px;
     border: 1px solid var(--line);
-    background: #ffffff;
+    background: var(--card);
     color: var(--muted);
     font-size: 12px;
   }
@@ -3229,7 +3462,7 @@ main#main {
     border: 1px solid var(--line);
     border-radius: 10px;
     padding: 12px;
-    background: #ffffff;
+    background: var(--card);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -3263,7 +3496,7 @@ main#main {
     bottom: 0;
     height: 54px;
     padding: 4px 6px;
-    background: #ffffff;
+    background: var(--card);
     border-top: 1px solid var(--line);
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -3295,7 +3528,7 @@ main#main {
   }
 
   .mobile-tab-btn.is-active {
-    background: #f1f5f9;
+    background: var(--surface-active);
     color: var(--ink-strong);
     font-weight: 650;
   }
@@ -3311,3 +3544,8 @@ main#main {
     scroll-behavior: auto !important;
   }
 }
+.roster .shift-block{border:1px solid transparent;border-inline-start:3px solid var(--blue);background:var(--surface-subtle);border-radius:6px}.roster .shift-block.needs-training{border-inline-start-color:#cd8831}.roster .shift-block.is-selected,.roster .shift-block:focus-visible{outline:2px solid var(--blue)}.roster .shift-block-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.station-strip-title,.station-strip-actions{white-space:nowrap}@media(max-width:640px){.station-grid{gap:4px}.station-card{padding:6px 9px;gap:4px}.station-card-mid{margin-top:0}.station-strip-head{flex-wrap:nowrap;overflow:auto}.station-strip-title .badge-soft{display:none}}@media(prefers-reduced-motion:no-preference){.shift-block{transition:transform .15s,border-color .15s}.shift-block:active{transform:scale(.97)}.shift-drawer,.shift-block.is-swapped{animation:shiftIn .21s ease-out}@keyframes shiftIn{from{opacity:.3;transform:translateX(8px)}}}
+.talk-trigger{display:inline-flex;align-items:center;gap:4px}.talk-trigger svg{width:16px;height:16px}.cafe-talk{position:fixed;bottom:74px;right:18px;z-index:900;width:min(360px,90vw);padding:14px;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 10px 36px #0002}.cafe-talk>div{display:flex;align-items:center;gap:10px}.cafe-talk button{margin-left:auto}.cafe-talk p{line-height:1.6;margin-top:8px;overflow-wrap:anywhere}.cafe-talk i{width:8px;height:8px;border-radius:50%;background:#289e81}.cafe-talk[data-live=false] i{background:#c58b42}.sb-nav a{text-decoration:none}@media(max-width:640px){.talk-trigger span{display:none}.talk-trigger{padding:4px}.a11y-controls{gap:3px}}@media(prefers-reduced-motion:no-preference){.cafe-talk[data-live=true] i{animation:voiceIn 1.2s infinite}@keyframes voiceIn{50%{box-shadow:0 0 0 6px #289e8122}}}
+.schedule-compact{display:none}@media(max-width:720px){.schedule-compact{display:flex;align-items:center;gap:6px;justify-content:space-between;margin-bottom:10px}.schedule-compact+.toolbar-single{display:none}.schedule-compact select,.schedule-compact summary{background:var(--paper);border:1px solid var(--line);border-radius:9px;padding:0 9px;height:44px;line-height:42px;color:var(--ink);font-size:13px}.schedule-compact details{position:relative}.schedule-compact details>div{position:absolute;z-index:10;top:48px;right:0;background:var(--paper);padding:8px;border-radius:12px;border:1px solid var(--line);display:grid;min-width:128px;gap:5px}}
+.access-panel{position:fixed;inset:0;margin:auto;padding:18px;width:min(470px,94vw);max-height:88dvh;overflow:auto;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 60px #0002;font-size:calc(15px * var(--fs-scale))}.access-panel::backdrop{background:#10182842}.access-panel header,.access-panel form{display:flex;gap:8px;align-items:center}.access-panel strong{margin-right:auto}.access-panel input{min-width:0;flex:1}.access-panel button,.access-panel input{height:auto;min-height:44px;max-height:none;font-size:inherit;white-space:normal}.access-panel button[hidden]{display:none}.access-panel p{display:flex;align-items:center;gap:9px;margin:12px 0}.access-panel p:before{content:'';width:9px;height:9px;flex:none;background:#8791a1;border-radius:50%}.access-panel[data-phase=listening] p:before{background:#208466;animation:voiceIn 1s infinite}.access-panel[data-phase=confirm] p:before{background:#c67c20}.access-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:5px;margin:12px 0 0}.access-actions button{text-align:left;border:1px solid var(--line)}.access-panel #access-confirm{width:100%;margin-top:10px}.access-panel:has(#access-confirm:not([hidden])) .access-actions{display:none}.access-panel :focus-visible,.barista-shell :focus-visible{outline:2px solid var(--blue);outline-offset:2px}.barista-top-actions{flex:none}.barista-top-actions button{white-space:nowrap}.barista-main :is(.bcard-large-btn,.robot-tile-label,.bcard-shift-time,.robot-tile-count){font-size:calc(15px * var(--fs-scale));height:auto;max-height:none;white-space:normal}.barista-main .bcard-head h2{min-width:0;overflow-wrap:anywhere}.barista-shell .barista-main{scroll-padding-top:60px}.barista-main button{scroll-margin-top:64px}@media(max-width:650px){.barista-shell .barista-topbar{gap:3px;padding:0 6px}.barista-shell .barista-top-actions{gap:3px}.barista-shell .barista-brand-mark{display:none}.barista-shell .barista-welcome{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}.barista-top-actions .btn-quiet{padding:0 6px}.barista-main .bcard{min-width:0}.access-panel{padding:12px}.access-panel header button{font-size:14px}.access-panel strong{font-size:16px}}@media(prefers-reduced-motion:reduce){.access-panel p:before{animation:none!important}}
+.voice-launch,.access-panel .orb-retry{background:transparent;border:0;padding:0;display:grid;place-items:center;cursor:pointer;overflow:visible;flex:none}.voice-launch{width:42px;height:44px;position:relative;z-index:2}.voice-orb{display:grid;place-items:center;width:34px;aspect-ratio:1;position:relative;border-radius:50%;isolation:isolate;background:radial-gradient(ellipse at 32% 22%,#fff 0,#ecfbff 25%,#c9d8ff 72%,#edfaff 96%);box-shadow:0 3px 12px #5a85c539,inset 0 0 0 1px #99b5d977;color:#274b84}.voice-orb svg{width:76%;position:relative;z-index:3}.voice-orb i,.cafe-talk .voice-orb i{display:block;position:absolute;inset:8%;width:auto;height:auto;background:none;border-radius:45% 55% 66% 34%;border:1px solid #618cda9e;animation:orbit 9s linear infinite}.voice-orb i:nth-child(2){inset:16% 4%;border-color:#10adadbc;animation-duration:7s;animation-direction:reverse}.voice-orb i:nth-child(3){inset:5% 14%;border-color:#9675ed96;animation-duration:4s}.voice-orb:after{content:'';width:10%;aspect-ratio:1;position:absolute;inset:7% 21% auto auto;background:#fff;border-radius:50%;box-shadow:0 0 6px #388dec}.voice-launch:active{transform:scale(.94)}.access-panel{inset:70px 0 auto;margin:0 auto;width:min(420px,94vw);border-radius:23px;max-height:calc(100dvh - 90px)}.access-panel .orb-retry{margin:10px auto 16px;width:94px;height:94px}.orb-retry .voice-orb{width:90px}.access-panel p{justify-content:center;text-align:center}.access-panel p:before{display:none}.access-panel .voice-keys{display:flex;align-items:center;gap:5px;margin-top:10px}.voice-keys small{margin-right:auto}.access-panel .voice-keys button,.access-panel header button{font-size:13px;padding:0 7px}.access-panel summary{font-size:14px;cursor:pointer;padding-top:9px}.access-panel[data-phase=confirm] :is(form,details,.voice-keys,#start-chat){display:none}.access-panel[data-phase=confirm] .voice-orb{filter:hue-rotate(180deg)}.cafe-talk{top:66px;bottom:auto;left:50%;right:auto;transform:translateX(-50%);max-height:65dvh;overflow:auto}.cafe-talk .voice-orb{width:54px;flex:none;transform:scale(calc(1 + var(--loudness,0) * .2));transition:transform 70ms linear}.cafe-talk>div>button{margin-left:auto}.cafe-talk p{margin-bottom:0}body[data-reading] .voice-launch .voice-orb,.access-panel[data-phase=listening] .voice-orb,.cafe-talk[data-live=true] .voice-orb{animation:voiceHalo 1.25s ease-in-out infinite}.cafe-talk[data-phase=speaking] .voice-orb{filter:hue-rotate(-45deg)}@keyframes orbit{to{transform:rotate(1turn)}}@keyframes voiceHalo{50%{box-shadow:0 0 0 6px #549dea24,0 0 24px #4381e459}}@media(prefers-reduced-motion:reduce){.voice-orb,.voice-orb i,.cafe-talk .voice-orb i{animation:none!important;transition:none!important}}
