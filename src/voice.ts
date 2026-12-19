@@ -22,6 +22,10 @@ export type VoiceCommand =
   | { type: "settlement" }
   | { type: "unknown"; text: string };
 
+const MIN_EXTRA_MINUTES = 5;
+const MAX_EXTRA_MINUTES = 8 * 60;
+
+/** Resolve an explicit employee first, otherwise use the current operator. */
 export function parseVoice(
   raw: string,
   currentEmployeeId = "E01",
@@ -82,7 +86,7 @@ export function parseVoice(
   // Add overtime / supplemental minutes to a specific employee (e.g. "给安然加时90分钟")
   const addMinMatch = text.match(/(?:加时|补录|核增|增加|加)(\d{1,3})(?:分钟|分)?/);
   if (addMinMatch) {
-    const mins = Math.max(5, Math.min(480, Number(addMinMatch[1])));
+    const mins = Math.max(MIN_EXTRA_MINUTES, Math.min(MAX_EXTRA_MINUTES, Number(addMinMatch[1])));
     return { type: "add_minutes", employeeId: matchedEmp ?? currentEmployeeId, minutes: mins };
   }
 
@@ -126,7 +130,7 @@ function parseChineseNumber(token: string): number {
 function findEmployee(text: string, employees: readonly Employee[]): string | undefined {
   const idMatch = text.match(/E(\d{2,3})/i);
   if (idMatch) {
-    const candidateId = `E${idMatch[1].padStart(2, "0")}`;
+    const candidateId = `E${idMatch[1]}`;
     if (employees.some(e => e.id === candidateId)) return candidateId;
   }
 
