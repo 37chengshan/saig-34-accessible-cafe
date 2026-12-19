@@ -1,0 +1,32 @@
+{
+  "id": "34-accessible-cafe",
+  "name": "同心咖啡排班",
+  "orderNo": "34",
+  "subtitle": "远程操控机器人上岗、培训与结算",
+  "kubaiIcon": "coffee",
+  "oklchHue": 148,
+  "panel": "无障碍排班台",
+  "placeholder": "说说排班、培训打卡、上岗计时或呼叫店长协同…",
+  "stagePresence": "mascot+orb",
+  "defaultPanelWidth": 660,
+  "panelDefaultOpen": true,
+  "composerCapabilities": {
+    "imagePasteAndDrop": false,
+    "fileImportAccept": [
+      ".txt",
+      ".csv"
+    ],
+    "voiceInput": true
+  },
+  "quickStarters": [
+    {
+      "prompt": "请按 20 位残疾人同胞的可工作时段排好本周班表，并帮 5 号思远完成必修培训打卡。",
+      "label": "填入示例",
+      "actionType": "prompt"
+    }
+  ],
+  "rightCanvasComponent": "34-accessible-cafe",
+  "redlines": [
+    "不使用真实员工信息，尊重每一位残疾人同胞，不接真实支付。"
+  ]
+}
