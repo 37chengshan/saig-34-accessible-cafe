@@ -1,0 +1,27 @@
+order: "#34"
+title: "助残机器人咖啡厅远程上岗排班"
+criteria:
+  - id: availability
+    title: "排班满足每人时段"
+    points: 30
+    type: script
+    command: "npm test"
+  - id: settlement
+    title: "计时结算正确"
+    points: 25
+    type: script
+    command: "npm test"
+  - id: accessibility
+    title: "读屏和语音操作可用"
+    points: 25
+    type: script
+    command: "node tests/a11y.mjs"
+    requires: "npm run dev on 127.0.0.1:3060"
+  - id: manual
+    title: "说明完整与真实 VoiceOver/麦克风人工复核"
+    points: 20
+    type: manual
+redlines:
+  - "20 位员工全部虚拟，不含真实个人信息"
+  - "统一使用残疾人同胞，不描述诊断或残障类别"
+  - "不接真实支付，演示结算明确标注"
